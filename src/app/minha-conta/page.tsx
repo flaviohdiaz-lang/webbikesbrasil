@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { useUser } from '@clerk/nextjs'
+import { useUser, useClerk } from '@clerk/nextjs'
+import { useRouter } from 'next/navigation'
 import { createClient } from '@supabase/supabase-js'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -26,9 +27,15 @@ interface Anuncio {
 
 export default function MinhaConta() {
   const { user, isLoaded } = useUser()
+  const { signOut } = useClerk()
+  const router = useRouter()
   const [anuncios, setAnuncios] = useState<Anuncio[]>([])
   const [loading, setLoading] = useState(true)
   const [excluindo, setExcluindo] = useState<string | null>(null)
+  const [mostrarExclusaoConta, setMostrarExclusaoConta] = useState(false)
+  const [confirmacaoTexto, setConfirmacaoTexto] = useState('')
+  const [excluindoConta, setExcluindoConta] = useState(false)
+  const [erroExclusaoConta, setErroExclusaoConta] = useState<string | null>(null)
 
   useEffect(() => {
     if (!user) return
@@ -54,6 +61,30 @@ export default function MinhaConta() {
     await supabase.from('anuncios').delete().eq('id', id)
     setAnuncios(prev => prev.filter(a => a.id !== id))
     setExcluindo(null)
+  }
+
+  async function excluirConta() {
+    if (confirmacaoTexto.trim().toUpperCase() !== 'EXCLUIR') return
+
+    setExcluindoConta(true)
+    setErroExclusaoConta(null)
+
+    try {
+      const resposta = await fetch('/api/account/delete', { method: 'POST' })
+
+      if (!resposta.ok) {
+        const dados = await resposta.json().catch(() => null)
+        throw new Error(dados?.error ?? 'Nao foi possivel excluir a conta.')
+      }
+
+      await signOut()
+      router.push('/')
+    } catch (erro) {
+      setErroExclusaoConta(
+        erro instanceof Error ? erro.message : 'Nao foi possivel excluir a conta.'
+      )
+      setExcluindoConta(false)
+    }
   }
 
   if (!isLoaded) return null
@@ -166,6 +197,64 @@ export default function MinhaConta() {
             </div>
           </div>
         ))}
+      </div>
+
+      <div className="mt-12 rounded-2xl border border-red-100 bg-red-50/40 p-6">
+        <h2 className="text-sm font-semibold text-red-700">Excluir minha conta</h2>
+        <p className="mt-1 text-sm text-gray-600">
+          Isso vai apagar permanentemente sua conta, seus anuncios e suas fotos do Web Bikes Brasil.
+          Essa acao nao pode ser desfeita.
+        </p>
+
+        {!mostrarExclusaoConta && (
+          <button
+            onClick={() => setMostrarExclusaoConta(true)}
+            className="mt-4 text-sm px-4 py-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-100"
+          >
+            Quero excluir minha conta
+          </button>
+        )}
+
+        {mostrarExclusaoConta && (
+          <div className="mt-4 space-y-3">
+            <p className="text-sm text-gray-700">
+              Para confirmar, digite <strong>EXCLUIR</strong> no campo abaixo:
+            </p>
+            <input
+              type="text"
+              value={confirmacaoTexto}
+              onChange={(e) => setConfirmacaoTexto(e.target.value)}
+              className="w-full max-w-xs rounded-lg border border-gray-300 px-3 py-2 text-sm"
+              placeholder="EXCLUIR"
+              disabled={excluindoConta}
+            />
+
+            {erroExclusaoConta && (
+              <p className="text-sm text-red-600">{erroExclusaoConta}</p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                onClick={excluirConta}
+                disabled={confirmacaoTexto.trim().toUpperCase() !== 'EXCLUIR' || excluindoConta}
+                className="text-sm px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-40"
+              >
+                {excluindoConta ? 'Excluindo...' : 'Excluir conta definitivamente'}
+              </button>
+              <button
+                onClick={() => {
+                  setMostrarExclusaoConta(false)
+                  setConfirmacaoTexto('')
+                  setErroExclusaoConta(null)
+                }}
+                disabled={excluindoConta}
+                className="text-sm px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </main>
   )

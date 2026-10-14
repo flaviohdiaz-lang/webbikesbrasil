@@ -20,6 +20,12 @@ export default function Footer() {
           >
             Política de Privacidade
           </Link>
+          <Link
+            href="/exclusao-de-conta"
+            className="text-sm font-medium text-emerald-900 transition hover:text-emerald-700"
+          >
+            Exclusão de Conta
+          </Link>
         </nav>
       </div>
     </footer>

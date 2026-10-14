@@ -39,6 +39,7 @@ export type AnuncioRow = {
   whatsapp: string | null;
   latitude: number | null;
   longitude: number | null;
+  user_id?: string | null;
 };
 
 export const ANUNCIOS_STORAGE_BUCKET = "anuncios";

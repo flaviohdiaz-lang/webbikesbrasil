@@ -1,4 +1,4 @@
-import { currentUser } from "@clerk/nextjs/server";
+import { auth, currentUser } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import {
   hasSubcategories,
@@ -158,6 +158,8 @@ export async function POST(request: Request) {
     // publicado normalmente, só sem aparecer na busca por proximidade.
     const coordenadas = await geocodificarEndereco(`${cidade}, ${estado}, Brasil`);
 
+    const { userId } = await auth();
+
     const row: AnuncioRow = {
       titulo,
       categoria: tipo,
@@ -172,6 +174,7 @@ export async function POST(request: Request) {
       whatsapp,
       latitude: coordenadas?.latitude ?? null,
       longitude: coordenadas?.longitude ?? null,
+      user_id: userId ?? null,
     };
 
     const supabase = createSupabaseAdmin();
