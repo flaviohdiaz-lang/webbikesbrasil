@@ -4,7 +4,11 @@ import PixPaymentPanel from "@/components/PixPaymentPanel";
 import type { PixPaymentDetails } from "@/lib/mercadopago-pix";
 import { initMercadoPago, Payment, StatusScreen } from "@mercadopago/sdk-react";
 import type { IPaymentFormData } from "@mercadopago/sdk-react/esm/bricks/payment/type";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+
+// Carregado apenas no navegador pelo import dinâmico de PlanosContent.
+const publicKey = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY;
+if (publicKey) initMercadoPago(publicKey, { locale: "pt-BR" });
 
 type PaymentBrickCheckoutProps = {
   preferenceId: string;
@@ -23,33 +27,17 @@ export default function PaymentBrickCheckout({
   onClose,
   onBrickReady,
 }: PaymentBrickCheckoutProps) {
-  const [ready, setReady] = useState(false);
   const [view, setView] = useState<CheckoutView>("payment");
   const [pixPayment, setPixPayment] = useState<PixPaymentDetails | null>(null);
   const [statusPaymentId, setStatusPaymentId] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
-  const publicKey = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY;
-
-  useEffect(() => {
-    if (
-      !publicKey ||
-      publicKey === "sua_public_key" ||
-      publicKey === "cole_aqui_sua_public_key"
-    ) {
-      return;
-    }
-
-    initMercadoPago(publicKey, { locale: "pt-BR" });
-    setReady(true);
-  }, [publicKey]);
-
   async function handleSubmit(formData: IPaymentFormData) {
     setPaymentError(null);
 
     const response = await fetch("/api/mercadopago/payments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(formData),
+      body: JSON.stringify({ ...formData, preferenceId }),
     });
 
     const data = (await response.json()) as {
@@ -83,26 +71,8 @@ export default function PaymentBrickCheckout({
     setPaymentError(null);
   }
 
-  if (
-    !publicKey ||
-    publicKey === "sua_public_key" ||
-    publicKey === "cole_aqui_sua_public_key"
-  ) {
-    return (
-      <p className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900">
-        Configure a chave pública em{" "}
-        <code className="font-mono text-xs">NEXT_PUBLIC_MP_PUBLIC_KEY</code> no
-        arquivo <code className="font-mono text-xs">.env.local</code>.
-      </p>
-    );
-  }
-
-  if (!ready) {
-    return (
-      <p className="py-8 text-center text-sm text-gray-500">
-        Carregando checkout do Mercado Pago...
-      </p>
-    );
+  if (!publicKey) {
+    return <p role="alert">Pagamento temporariamente indisponível.</p>;
   }
 
   if (view === "pix" && pixPayment) {
@@ -221,7 +191,9 @@ export default function PaymentBrickCheckout({
             }
           }}
           onReady={() => onBrickReady?.()}
-          onError={(error) => console.error("[Payment Brick]", error)}
+          onError={() =>
+            setPaymentError("Não foi possível carregar os meios de pagamento.")
+          }
         />
       </div>
     </div>

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { geocodificarEndereco } from "@/lib/geocoding";
-import { createSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase/server";
+import {
+  createSupabaseAdmin,
+  isSupabaseConfigured,
+} from "@/lib/supabase/server";
 
 export const runtime = "nodejs";
 // Evita que o Next tente pré-processar essa rota em build; ela só roda quando
-// alguém acessa a URL manualmente com a senha correta.
+// alguém envia a requisição autenticada.
 export const dynamic = "force-dynamic";
 // Dá mais tempo para essa tarefa rodar (o Vercel encerraria uma função comum
 // depois de alguns segundos, e essa aqui pode demorar mais por causa da
@@ -16,17 +19,9 @@ export const maxDuration = 60;
 // não têm localização) até a resposta mostrar "restantes": 0.
 const LOTE = 40;
 
-/**
- * Tarefa administrativa única: preenche latitude/longitude dos anúncios que
- * ainda não têm essa informação (publicados antes da busca por localização
- * existir). Protegida por uma senha (ADMIN_BACKFILL_SECRET) para que só o
- * dono do site consiga executar, acessando a URL uma vez pelo navegador:
- *
- *   https://www.webbikesbrasil.com/api/admin/geocode-backfill?senha=SUA_SENHA
- */
+// Informe ADMIN_BACKFILL_SECRET somente pelo cabeçalho Authorization (Bearer).
 export async function GET(request: Request) {
   const secret = process.env.ADMIN_BACKFILL_SECRET;
-  const senhaFornecida = new URL(request.url).searchParams.get("senha");
 
   if (!secret) {
     return NextResponse.json(
@@ -35,7 +30,7 @@ export async function GET(request: Request) {
     );
   }
 
-  if (!senhaFornecida || senhaFornecida !== secret) {
+  if (request.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "Senha inválida." }, { status: 401 });
   }
 
@@ -48,7 +43,11 @@ export async function GET(request: Request) {
 
   const supabase = createSupabaseAdmin();
 
-  const { data: anuncios, error, count } = await supabase
+  const {
+    data: anuncios,
+    error,
+    count,
+  } = await supabase
     .from("anuncios")
     .select("id, cidade, estado", { count: "exact" })
     .is("latitude", null)
@@ -88,7 +87,10 @@ export async function GET(request: Request) {
     });
   }
 
-  const restantes = Math.max((count ?? resultados.length) - resultados.length, 0);
+  const restantes = Math.max(
+    (count ?? resultados.length) - resultados.length,
+    0,
+  );
 
   return NextResponse.json({
     processados: resultados.length,

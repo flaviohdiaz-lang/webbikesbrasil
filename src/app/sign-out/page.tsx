@@ -1,4 +1,3 @@
-import NavbarLogo from "@/components/NavbarLogo";
 import { SignOutButton } from "@clerk/nextjs";
 import Link from "next/link";
 
@@ -10,8 +9,6 @@ export const metadata = {
 export default function SignOutPage() {
   return (
     <div className="min-h-screen bg-gray-50">
-      <NavbarLogo />
-
       <main className="mx-auto flex max-w-6xl flex-col items-center px-4 py-12">
         <Link
           href="/"

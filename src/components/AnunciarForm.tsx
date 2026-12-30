@@ -1,16 +1,28 @@
 "use client";
 
 import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Camera,
+  Check,
+  CircleCheck,
+  MapPin,
+  X,
+} from "lucide-react";
+import {
   brazilianStates,
-  hasSubcategories,
-  listingSubcategories,
   listingTypes,
+  listingSubcategories,
   type ListingType,
 } from "@/data/listing-form";
-import {
-  formatBrazilianCurrencyInput,
-  parseBrazilianCurrency,
-} from "@/lib/currency";
+import { formatBrazilianCurrency } from "@/lib/currency";
 import {
   compressListingPhoto,
   isAllowedImageType,
@@ -20,485 +32,898 @@ import {
   isValidBrazilianPhone,
   parseBrazilianPhone,
 } from "@/lib/phone";
-import { useState } from "react";
+import { bikeBrands } from "@/data/bikes";
+import { partBrands } from "@/data/pecas";
+import { partLabels } from "@/lib/specs";
+import { composeListing, emptyListing, partKeys } from "./compose-listing";
 
-const MAX_PHOTOS = 3;
-
-type FormState = {
-  title: string;
-  adType: ListingType | "";
-  subcategory: string;
-  description: string;
-  price: string;
-  city: string;
-  state: string;
-  whatsapp: string;
+const partExamples: Record<keyof typeof partLabels, string> = {
+  compatibility: "Bikes e componentes compatíveis",
+  speeds: "Ex. 1×12 ou 2×11",
+  mount: "Informe o encaixe ou a interface",
+  freehub: "Ex. XD, XDR, HG ou Micro Spline",
+  travel: "Ex. 160 mm",
+  rim: "Ex. 29” ou 27,5”",
+  steerer: "Ex. Cônica, cortada em 18 cm",
+  axle: "Ex. Boost 15 × 110 mm",
+  shockSize: "Ex. 205 × 60 mm",
+  fixation: "Ex. Trunnion ou olhal",
+  postDiameter: "Ex. 31,6 mm",
+  crankLength: "Ex. 170 mm",
 };
 
-type PhotoItem = {
-  file: File;
-  preview: string;
-};
+const steps = ["Detalhes", "Fotos e contato", "Revisão"];
+const maxPhotos = 3;
+const input =
+  "block mt-1.5 min-w-0 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-emerald-700";
+const button =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-900 px-5 py-3.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-60";
+const grid = "grid gap-5 sm:grid-cols-2";
+const section =
+  "rounded-2xl border border-slate-200 bg-white p-5 text-sm font-bold text-slate-800 shadow-sm sm:p-8";
 
-const initialForm: FormState = {
-  title: "",
-  adType: "",
-  subcategory: "",
-  description: "",
-  price: "",
-  city: "",
-  state: "",
-  whatsapp: "",
-};
-
-const inputClassName =
-  "w-full rounded-lg border border-emerald-200 bg-white px-4 py-2.5 text-sm text-gray-900 shadow-sm placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-yellow-300";
-
-const labelClassName = "mb-1.5 block text-sm font-semibold text-gray-800";
+type Photo = { file: File; preview: string };
 
 export default function AnunciarForm() {
-  const [form, setForm] = useState<FormState>(initialForm);
-  const [photos, setPhotos] = useState<PhotoItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState(emptyListing);
+  const [step, setStep] = useState(0);
+  const [photos, setPhotos] = useState<Photo[]>([]);
   const [compressing, setCompressing] = useState(false);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [expired, setExpired] = useState(false);
+  const [published, setPublished] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const urls = useRef(new Set<string>());
   const busy = loading || compressing;
+  const subcategories = form.adType ? listingSubcategories[form.adType] : [];
+  const { bike, electric, part, title, description, price } =
+    composeListing(form);
 
-  function updateAdType(value: ListingType) {
-    setForm((prev) => ({ ...prev, adType: value, subcategory: "" }));
-    setSuccessMessage(null);
-    setErrorMessage(null);
+  useEffect(() => {
+    const previews = urls.current;
+    return () => previews.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  function focusHeading() {
+    requestAnimationFrame(() => heading.current?.focus());
   }
 
-  function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
-    setForm((prev) => ({ ...prev, [key]: value }));
-    setSuccessMessage(null);
-    setErrorMessage(null);
+  function go(next: number) {
+    setStep(next);
+    setError("");
+    setExpired(false);
+    focusHeading();
   }
 
-  function clearPhotos() {
-    photos.forEach((photo) => URL.revokeObjectURL(photo.preview));
-    setPhotos([]);
+  function field(key: Exclude<keyof typeof form, "adType">) {
+    return {
+      id: key,
+      value: form[key],
+      className: input,
+      onChange: (
+        event: ChangeEvent<
+          HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+        >,
+      ) => {
+        const value = event.target.value;
+        setForm((prev) => ({
+          ...prev,
+          [key]: key === "whatsapp" ? formatBrazilianPhoneInput(value) : value,
+        }));
+        setError("");
+      },
+    };
   }
 
-  async function handlePhotosChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const selected = Array.from(event.target.files ?? []);
+  function removePhoto(photo: Photo) {
+    URL.revokeObjectURL(photo.preview);
+    urls.current.delete(photo.preview);
+    setPhotos(photos.filter((p) => p !== photo));
+    setError("");
+  }
+
+  async function addPhotos(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
     event.target.value = "";
-
-    if (selected.length === 0) return;
-
-    setSuccessMessage(null);
-    setErrorMessage(null);
-
-    const availableSlots = MAX_PHOTOS - photos.length;
-    if (availableSlots <= 0) {
-      setErrorMessage(`Você pode enviar no máximo ${MAX_PHOTOS} fotos.`);
-      return;
-    }
-
-    const nextFiles = selected.slice(0, availableSlots);
-    const invalidFile = nextFiles.find((file) => !isAllowedImageType(file));
-
-    if (invalidFile) {
-      setErrorMessage("Cada foto deve ser uma imagem JPG, PNG ou WebP.");
-      return;
-    }
-
+    if (!files.length || busy) return;
+    if (photos.length + files.length > maxPhotos)
+      return setError(
+        "Escolha até três fotos no total. Nenhum arquivo dessa seleção foi adicionado.",
+      );
+    if (!files.every(isAllowedImageType))
+      return setError("Escolha fotos em JPG, PNG ou WebP.");
+    setError("");
     setCompressing(true);
-
     try {
-      const compressedFiles: File[] = [];
-
-      for (const file of nextFiles) {
-        const compressed = await compressListingPhoto(file);
-        compressedFiles.push(compressed);
-      }
-
-      const newPhotos = compressedFiles.map((file) => ({
-        file,
-        preview: URL.createObjectURL(file),
-      }));
-
-      setPhotos((prev) => [...prev, ...newPhotos]);
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Não foi possível processar as fotos. Tente novamente.",
+      const compressed: File[] = [];
+      for (const file of files)
+        compressed.push(await compressListingPhoto(file));
+      const added = compressed.map((file) => {
+        const preview = URL.createObjectURL(file);
+        urls.current.add(preview);
+        return { file, preview };
+      });
+      setPhotos((prev) => [...prev, ...added]);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível processar as fotos.",
       );
     } finally {
       setCompressing(false);
     }
   }
 
-  function removePhoto(index: number) {
-    setPhotos((prev) => {
-      const next = [...prev];
-      const [removed] = next.splice(index, 1);
-      if (removed) URL.revokeObjectURL(removed.preview);
-      return next;
-    });
-    setSuccessMessage(null);
-    setErrorMessage(null);
-  }
-
-  function handlePriceChange(event: React.ChangeEvent<HTMLInputElement>) {
-    updateField("price", formatBrazilianCurrencyInput(event.target.value));
-  }
-
-  function handleWhatsAppChange(event: React.ChangeEvent<HTMLInputElement>) {
-    updateField("whatsapp", formatBrazilianPhoneInput(event.target.value));
-  }
-
-  function resetForm() {
-    setForm(initialForm);
-    clearPhotos();
-  }
-
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy) return;
+    if (step === 0) {
+      if (bike && (!form.brand.trim() || !form.model.trim()))
+        return setError("Informe a marca e o modelo.");
+      if (part && !form.title.trim() && !form.model.trim())
+        return setError("Informe o nome ou o modelo da peça.");
+      if (!title || !form.description.trim())
+        return setError("Preencha o título e a descrição.");
+      if (title.length > 140 || description.length > 5000)
+        return setError(
+          "Reduza o título para 140 caracteres e a descrição com os detalhes para 5.000.",
+        );
+      if (!Number.isFinite(price) || price < 0 || price >= 1_000_000_000)
+        return setError("Informe um preço em reais, como 12.500,00.");
+      return go(1);
+    }
+    if (step === 1) {
+      if (!form.city.trim()) return setError("Informe sua cidade.");
+      if (!isValidBrazilianPhone(form.whatsapp))
+        return setError("Informe um WhatsApp válido com DDD.");
+      return go(2);
+    }
     setLoading(true);
-    setSuccessMessage(null);
-    setErrorMessage(null);
-
+    setError("");
+    setExpired(false);
     try {
-      const precoNumerico = parseBrazilianCurrency(form.price);
-
-      if (Number.isNaN(precoNumerico) || precoNumerico < 0) {
-        throw new Error("Informe um preço válido.");
+      const body = new FormData();
+      const values = {
+        titulo: title,
+        categoria: form.adType,
+        subcategoria: form.subcategory,
+        descricao: description,
+        preco: String(price),
+        cidade: form.city.trim(),
+        estado: form.state,
+        whatsapp: parseBrazilianPhone(form.whatsapp),
+      };
+      Object.entries(values).forEach(([key, value]) => body.append(key, value));
+      photos.forEach((photo) => body.append("fotos", photo.file));
+      const response = await fetch("/api/anuncios", { method: "POST", body });
+      if (response.status === 401) {
+        setExpired(true);
+        return setError(
+          "Sua sessão expirou. Entre em outra aba e volte aqui para publicar sem perder os dados.",
+        );
       }
-
-      if (!isValidBrazilianPhone(form.whatsapp)) {
-        throw new Error("Informe um WhatsApp válido. Ex.: (19) 99999-9999");
-      }
-
-      const formData = new FormData();
-      formData.append("titulo", form.title);
-      formData.append("categoria", form.adType);
-      if (form.subcategory) {
-        formData.append("subcategoria", form.subcategory);
-      }
-      formData.append("descricao", form.description);
-      formData.append("preco", String(precoNumerico));
-      formData.append("cidade", form.city);
-      formData.append("estado", form.state);
-      formData.append("whatsapp", parseBrazilianPhone(form.whatsapp));
-
-      photos.forEach((photo) => {
-        formData.append("fotos", photo.file);
-      });
-
-      const response = await fetch("/api/anuncios", {
-        method: "POST",
-        body: formData,
-      });
-
-      const raw = await response.text();
-      let data: { message?: string; error?: string } = {};
-
-      if (raw) {
-        try {
-          data = JSON.parse(raw) as { message?: string; error?: string };
-        } catch {
-          throw new Error("Resposta inválida do servidor.");
-        }
-      }
-
-      if (!response.ok) {
-        throw new Error(data.error ?? "Erro ao publicar anúncio.");
-      }
-
-      setSuccessMessage(
-        data.message ?? `Anúncio "${form.title}" publicado com sucesso!`,
-      );
-      resetForm();
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Erro inesperado ao publicar.",
+      if (response.status === 413)
+        return setError(
+          "O envio excedeu o limite. Volte e escolha fotos menores.",
+        );
+      const data = await response.json().catch(() => null);
+      if (!response.ok)
+        return setError(
+          data?.error ||
+            "Não foi possível publicar o anúncio. Confira os dados e tente de novo.",
+        );
+      if (!data?.id)
+        return setError(
+          "Confira seus anúncios em Minha conta antes de tentar de novo.",
+        );
+      setPublished(String(data.id));
+      urls.current.forEach((url) => URL.revokeObjectURL(url));
+      urls.current.clear();
+      setPhotos([]);
+      setForm(emptyListing);
+      focusHeading();
+    } catch {
+      setError(
+        "Não recebemos a confirmação. Verifique sua conexão e consulte Minha conta antes de tentar de novo.",
       );
     } finally {
       setLoading(false);
     }
   }
 
+  if (published)
+    return (
+      <section className={section} role="status">
+        <CircleCheck size={40} className="mb-4 text-emerald-700" />
+        <h2
+          ref={heading}
+          tabIndex={-1}
+          className="text-2xl font-extrabold tracking-tight"
+        >
+          Anúncio publicado!
+        </h2>
+        <div className="mt-6 flex flex-wrap items-center gap-5">
+          <Link
+            className={button}
+            href={"/anuncios/" + encodeURIComponent(published)}
+          >
+            Ver anúncio <ArrowRight size={18} />
+          </Link>
+          <Link href="/minha-conta" className="underline">
+            Minha conta
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              setPublished("");
+              go(0);
+            }}
+          >
+            Criar outro anúncio
+          </button>
+        </div>
+      </section>
+    );
+
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-lg"
-    >
-      <div className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-yellow-400 px-6 py-5">
-        <h2 className="text-xl font-bold text-white">Dados do anúncio</h2>
-        <p className="mt-1 text-sm text-emerald-50">
-          Preencha as informações do seu produto ou serviço
-        </p>
-      </div>
-
-      <div className="space-y-5 p-6 sm:p-8">
-        <div>
-          <label htmlFor="title" className={labelClassName}>
-            Título
-          </label>
-          <input
-            id="title"
-            type="text"
-            required
-            disabled={busy}
-            value={form.title}
-            onChange={(e) => updateField("title", e.target.value)}
-            placeholder='Ex.: Bicicleta MTB 29" alumínio'
-            className={inputClassName}
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="adType" className={labelClassName}>
-              Tipo de anúncio
-            </label>
-            <select
-              id="adType"
-              required
-              disabled={busy}
-              value={form.adType}
-              onChange={(e) => updateAdType(e.target.value as ListingType)}
-              className={inputClassName}
+    <form className={section} onSubmit={submit}>
+      <ol
+        className="mb-7 flex gap-3 text-xs sm:gap-6 sm:text-sm"
+        aria-label="Etapas do anúncio"
+      >
+        {steps.map((label, i) => (
+          <li
+            key={label}
+            aria-current={i === step ? "step" : undefined}
+            className={`flex-1 border-b-[3px] pb-3 ${i <= step ? "border-emerald-700 text-emerald-900" : "border-slate-200 text-slate-500"}`}
+          >
+            <button
+              type="button"
+              className="flex items-center gap-1.5 text-left"
+              disabled={busy || i >= step}
+              onClick={() => go(i)}
             >
-              <option value="" disabled>
-                Selecione o tipo
-              </option>
-              {listingTypes.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="subcategory" className={labelClassName}>
-              Subcategoria
-            </label>
-            {form.adType && hasSubcategories(form.adType) ? (
-              <select
-                id="subcategory"
-                required
-                disabled={busy}
-                value={form.subcategory}
-                onChange={(e) => updateField("subcategory", e.target.value)}
-                className={inputClassName}
-              >
-                <option value="" disabled>
-                  Selecione a subcategoria
-                </option>
-                {listingSubcategories[form.adType].map((subcategory) => (
-                  <option key={subcategory} value={subcategory}>
-                    {subcategory}
+              {i < step ? <Check size={16} /> : i + 1} {label}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <h2
+        ref={heading}
+        tabIndex={-1}
+        className="mb-5 text-2xl font-extrabold tracking-tight text-emerald-950"
+      >
+        {
+          [
+            "O que você quer anunciar?",
+            "Fotos e contato",
+            "Confira seu anúncio",
+          ][step]
+        }
+      </h2>
+      <fieldset disabled={busy} className="min-w-0 space-y-5">
+        {step === 0 && (
+          <>
+            <div className={grid}>
+              <label>
+                Tipo de anúncio
+                <select
+                  id="adType"
+                  className={input}
+                  value={form.adType}
+                  required
+                  onChange={(e) => {
+                    const adType = e.target.value as ListingType;
+                    setForm((prev) => ({
+                      ...prev,
+                      ...(prev.adType === "Peças" || adType === "Peças"
+                        ? {
+                            brand: "",
+                            model: "",
+                            title: "",
+                            condition: "",
+                            accessories: "",
+                            service: "",
+                          }
+                        : {}),
+                      adType,
+                      subcategory: "",
+                    }));
+                    setError("");
+                  }}
+                >
+                  <option value="" disabled>
+                    Escolha uma categoria
                   </option>
-                ))}
-              </select>
-            ) : (
-              <p className="rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-2.5 text-sm text-gray-600">
-                {form.adType
-                  ? "Subcategoria não necessária para este tipo."
-                  : "Selecione um tipo de anúncio primeiro."}
-              </p>
-            )}
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="description" className={labelClassName}>
-            Descrição
-          </label>
-          <textarea
-            id="description"
-            required
-            disabled={busy}
-            rows={5}
-            value={form.description}
-            onChange={(e) => updateField("description", e.target.value)}
-            placeholder="Descreva o item, estado de conservação, marca, modelo..."
-            className={`${inputClassName} resize-y`}
-          />
-        </div>
-
-        <div>
-          <label htmlFor="price" className={labelClassName}>
-            Preço
-          </label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm font-semibold text-emerald-700">
-              R$
-            </span>
-            <input
-              id="price"
-              type="text"
-              inputMode="decimal"
-              required
-              disabled={busy}
-              value={form.price}
-              onChange={handlePriceChange}
-              placeholder="2.500,00"
-              className={`${inputClassName} pl-11`}
-            />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <div>
-            <label htmlFor="city" className={labelClassName}>
-              Cidade
-            </label>
-            <input
-              id="city"
-              type="text"
-              required
-              disabled={busy}
-              value={form.city}
-              onChange={(e) => updateField("city", e.target.value)}
-              placeholder="Ex.: São Paulo"
-              className={inputClassName}
-            />
-          </div>
-
-          <div>
-            <label htmlFor="state" className={labelClassName}>
-              Estado
-            </label>
-            <select
-              id="state"
-              required
-              disabled={busy}
-              value={form.state}
-              onChange={(e) => updateField("state", e.target.value)}
-              className={inputClassName}
-            >
-              <option value="" disabled>
-                Selecione o estado
-              </option>
-              {brazilianStates.map(({ uf, name }) => (
-                <option key={uf} value={uf}>
-                  {name} ({uf})
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="photos" className={labelClassName}>
-            Fotos do anúncio ({photos.length}/{MAX_PHOTOS})
-          </label>
-          <div className="rounded-xl border-2 border-dashed border-yellow-400 bg-gradient-to-br from-emerald-50 to-yellow-50 p-5">
-            <input
-              id="photos"
-              type="file"
-              accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-              multiple
-              disabled={busy || photos.length >= MAX_PHOTOS}
-              onChange={handlePhotosChange}
-              className="block w-full text-sm text-gray-700 file:mr-4 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-4 file:py-2 file:text-sm file:font-semibold file:text-white hover:file:bg-emerald-700 disabled:opacity-60"
-            />
-            <p className="mt-2 text-xs text-gray-500">
-              Até {MAX_PHOTOS} fotos. Formatos: JPG, PNG ou WebP. As imagens são
-              comprimidas automaticamente antes do envio (até ~1,5 MB cada).
-            </p>
-
-            {compressing && (
-              <div
-                className="mt-4 flex items-center gap-3 rounded-lg border border-emerald-200 bg-white px-4 py-3 text-sm text-emerald-800"
-                role="status"
-                aria-live="polite"
-              >
-                <span
-                  className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent"
-                  aria-hidden
-                />
-                Comprimindo imagem... Isso pode levar alguns segundos.
+                  {listingTypes.map((t) => (
+                    <option key={t}>{t}</option>
+                  ))}
+                </select>
+              </label>
+              {!!subcategories.length && (
+                <label>
+                  Subcategoria
+                  <select {...field("subcategory")} required>
+                    <option value="" disabled>
+                      Escolha uma opção
+                    </option>
+                    {subcategories.map((t) => (
+                      <option key={t}>{t}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {bike ? (
+              <div className={grid}>
+                <label>
+                  Marca
+                  <input
+                    {...field("brand")}
+                    required
+                    maxLength={40}
+                    list="bike-brands"
+                    placeholder="Ex. Amflow"
+                  />
+                  <datalist id="bike-brands">
+                    {bikeBrands.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+                </label>
+                <label>
+                  Modelo
+                  <input
+                    {...field("model")}
+                    required
+                    maxLength={90}
+                    placeholder={
+                      electric ? "Ex. PX Carbon Pro" : "Ex. Supercaliber"
+                    }
+                  />
+                </label>
+                <fieldset className="col-span-full rounded-xl bg-slate-50 p-4">
+                  <legend className="float-left mb-4 w-full">
+                    Ficha técnica{" "}
+                    <span className="font-medium text-slate-600">
+                      (opcional)
+                    </span>
+                  </legend>
+                  <div className={grid + " clear-both"}>
+                    <label>
+                      Condição
+                      <select {...field("condition")}>
+                        <option value="">Selecione</option>
+                        <option>Nova</option>
+                        <option>Usada</option>
+                      </select>
+                    </label>
+                    <label>
+                      Ano
+                      <input
+                        {...field("year")}
+                        type="number"
+                        min={1800}
+                        max={new Date().getFullYear() + 2}
+                        placeholder="Ex. 2026"
+                      />
+                    </label>
+                    <label>
+                      Tamanho do quadro
+                      <input
+                        {...field("frame")}
+                        maxLength={25}
+                        placeholder="Ex. M, 17” ou 54 cm"
+                      />
+                    </label>
+                    <label>
+                      Transmissão
+                      <input
+                        {...field("groupset")}
+                        maxLength={75}
+                        placeholder="Ex. Shimano XT 12v"
+                      />
+                    </label>
+                    {electric && (
+                      <>
+                        <label>
+                          Motor
+                          <input
+                            {...field("motor")}
+                            maxLength={75}
+                            placeholder="Ex. DJI Avinox"
+                          />
+                        </label>
+                        <label>
+                          Bateria (Wh)
+                          <input
+                            {...field("battery")}
+                            type="number"
+                            min={1}
+                            max={99999}
+                            placeholder="Ex. 800"
+                          />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                </fieldset>
+                {electric && (
+                  <details className="col-span-full rounded-xl border border-slate-200 p-4">
+                    <summary className="cursor-pointer">
+                      Motor e bateria{" "}
+                      <span className="font-medium text-slate-600">
+                        (opcional)
+                      </span>
+                    </summary>
+                    <p className="mt-3 mb-4 font-medium text-slate-600">
+                      Use o diagnóstico do sistema para informar a saúde da
+                      bateria. O percentual de carga atual é outro dado. Deixe
+                      em branco o que não puder confirmar.
+                    </p>
+                    <div className={grid}>
+                      <label>
+                        Tipo de bateria
+                        <select {...field("batteryType")}>
+                          <option value="">Selecione</option>
+                          <option>Removível</option>
+                          <option>Fixa</option>
+                        </select>
+                      </label>
+                      <label>
+                        Saúde da bateria (%)
+                        <input
+                          {...field("batteryHealth")}
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.1"
+                          placeholder="Ex. 95"
+                        />
+                      </label>
+                      <label>
+                        Ciclos da bateria
+                        <input
+                          {...field("cycles")}
+                          type="number"
+                          min={0}
+                          max={99999}
+                          placeholder="Ex. 80"
+                        />
+                      </label>
+                      <label>
+                        Horas do motor
+                        <input
+                          {...field("hours")}
+                          type="number"
+                          min={0}
+                          max={999999}
+                          step="0.1"
+                          placeholder="Ex. 170"
+                        />
+                      </label>
+                      <label>
+                        Torque máximo (Nm)
+                        <input
+                          {...field("torque")}
+                          type="number"
+                          min={1}
+                          max={9999}
+                          step="0.1"
+                          placeholder="Ex. 105"
+                        />
+                      </label>
+                    </div>
+                  </details>
+                )}
+                <details className="col-span-full rounded-xl border border-slate-200 p-4">
+                  <summary className="cursor-pointer">
+                    Componentes e histórico{" "}
+                    <span className="font-medium text-slate-600">
+                      (opcional)
+                    </span>
+                  </summary>
+                  <div className={grid + " mt-4"}>
+                    <label>
+                      Suspensão e curso
+                      <input
+                        {...field("suspension")}
+                        maxLength={90}
+                        placeholder="Ex. FOX 36, 160/150 mm"
+                      />
+                    </label>
+                    <label>
+                      Rodas
+                      <input
+                        {...field("wheels")}
+                        maxLength={60}
+                        placeholder="Ex. 29” e 27,5”"
+                      />
+                    </label>
+                    <label>
+                      Quilometragem (km)
+                      <input
+                        {...field("mileage")}
+                        type="number"
+                        min={0}
+                        max={9999999}
+                        step="0.1"
+                        placeholder="Ex. 1450"
+                      />
+                    </label>
+                    <label>
+                      Comprovante de compra
+                      <select {...field("documents")}>
+                        <option value="">Selecione</option>
+                        <option>Nota fiscal disponível</option>
+                        <option>Outro comprovante disponível</option>
+                        <option>Sem comprovante</option>
+                      </select>
+                    </label>
+                    <label className="col-span-full">
+                      Itens incluídos
+                      <input
+                        {...field("accessories")}
+                        maxLength={100}
+                        placeholder={
+                          electric
+                            ? "Ex. Carregador e extensor de 235 Wh"
+                            : "Ex. Pedais e rodas extras"
+                        }
+                      />
+                    </label>
+                    <label className="col-span-full">
+                      Última revisão e peças trocadas
+                      <input
+                        {...field("service")}
+                        maxLength={140}
+                        placeholder="Ex. Suspensão revisada em julho de 2026"
+                      />
+                    </label>
+                    <label className="col-span-full">
+                      Garantia e condições de transferência
+                      <input
+                        {...field("warranty")}
+                        maxLength={100}
+                        placeholder="Informe o prazo e se vale para o próximo dono"
+                      />
+                    </label>
+                  </div>
+                  <p className="mt-3 font-medium text-slate-600">
+                    Não publique documentos, números de série ou dados fiscais
+                    no anúncio.
+                  </p>
+                </details>
               </div>
-            )}
-
-            {photos.length > 0 && (
-              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
-                {photos.map((photo, index) => (
-                  <div
-                    key={photo.preview}
-                    className="overflow-hidden rounded-lg border border-emerald-200 bg-white p-2"
+            ) : part ? (
+              <div className={grid}>
+                <label className="col-span-full">
+                  Nome da peça
+                  <input
+                    {...field("title")}
+                    required={!form.model.trim()}
+                    maxLength={140}
+                    placeholder="Ex. Grupo completo ou câmbio traseiro"
+                  />
+                </label>
+                <label>
+                  Marca (opcional)
+                  <input
+                    {...field("brand")}
+                    maxLength={40}
+                    list="part-brands"
+                    placeholder="Ex. SRAM ou Shimano"
+                  />
+                  <datalist id="part-brands">
+                    {partBrands.map((brand) => (
+                      <option key={brand} value={brand} />
+                    ))}
+                  </datalist>
+                </label>
+                <label>
+                  Modelo (opcional)
+                  <input
+                    {...field("model")}
+                    maxLength={90}
+                    placeholder="Ex. XX SL Eagle AXS ou Deore XT"
+                  />
+                </label>
+                {title && (
+                  <p
+                    className={
+                      "col-span-full wrap-anywhere font-medium " +
+                      (title.length > 140 ? "text-red-700" : "text-slate-600")
+                    }
                   >
+                    Título do anúncio · <strong>{title}</strong> ({title.length}
+                    /140)
+                  </p>
+                )}
+                <fieldset className="col-span-full min-w-0 rounded-xl bg-slate-50 p-4">
+                  <legend className="float-left mb-4 w-full">
+                    Ficha da peça{" "}
+                    <span className="font-medium text-slate-600">
+                      (opcional)
+                    </span>
+                  </legend>
+                  <div className={grid + " clear-both"}>
+                    <label>
+                      Condição
+                      <select {...field("condition")}>
+                        <option value="">Selecione</option>
+                        <option>Nova</option>
+                        <option>Usada</option>
+                      </select>
+                    </label>
+                    <label>
+                      {partLabels.compatibility}
+                      <input
+                        {...field("compatibility")}
+                        maxLength={150}
+                        placeholder={partExamples.compatibility}
+                      />
+                    </label>
+                    {partKeys(form.subcategory).map((key) => (
+                      <label key={key}>
+                        {partLabels[key]}
+                        <input
+                          {...field(key)}
+                          maxLength={80}
+                          placeholder={
+                            key === "axle" && form.subcategory === "Pedivela"
+                              ? "Ex. DUB ou 24 mm"
+                              : partExamples[key]
+                          }
+                        />
+                      </label>
+                    ))}
+                    <label>
+                      Itens incluídos
+                      <input
+                        {...field("accessories")}
+                        maxLength={140}
+                        placeholder="Liste o que acompanha a peça"
+                      />
+                    </label>
+                    <label>
+                      Última revisão
+                      <input
+                        {...field("service")}
+                        maxLength={140}
+                        placeholder="Data e serviço realizado"
+                      />
+                    </label>
+                  </div>
+                </fieldset>
+              </div>
+            ) : (
+              <label className="block">
+                Título
+                <input
+                  {...field("title")}
+                  required
+                  maxLength={140}
+                  placeholder="Dê um nome ao anúncio"
+                />
+              </label>
+            )}
+            <label className="block">
+              Descrição
+              <textarea
+                {...field("description")}
+                required
+                rows={4}
+                maxLength={5000}
+                placeholder={
+                  electric
+                    ? "Conte como usou a bike e descreva o estado de conservação."
+                    : bike
+                      ? "Descreva os componentes, as revisões e as marcas de uso."
+                      : "O que o interessado precisa saber?"
+                }
+              />
+              {(bike || part) && (
+                <span
+                  className={
+                    description.length > 5000
+                      ? "font-medium text-red-700"
+                      : "font-medium text-slate-600"
+                  }
+                >
+                  {description.length} de 5.000 caracteres com a ficha técnica
+                </span>
+              )}
+            </label>
+            <label className="block">
+              Preço (R$)
+              <input
+                {...field("price")}
+                required
+                inputMode="decimal"
+                maxLength={16}
+                placeholder="Ex. 12.500,00"
+              />
+            </label>
+          </>
+        )}
+        {step === 1 && (
+          <>
+            <label className="block rounded-xl border border-dashed border-emerald-800/40 bg-emerald-50/60 p-4">
+              <span className="flex items-center gap-2">
+                <Camera size={19} /> Fotos do anúncio ({photos.length}/
+                {maxPhotos})
+              </span>
+              <span className="mt-2 block font-medium text-slate-600">
+                Até três fotos em JPG, PNG ou WebP. A primeira será a capa.
+              </span>
+              <input
+                id="photos"
+                className="mt-4 w-full text-sm file:mr-2 file:rounded-lg file:bg-emerald-900 file:px-3 file:py-2 file:font-bold file:text-white disabled:opacity-50"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                disabled={photos.length >= maxPhotos}
+                onChange={addPhotos}
+              />
+            </label>
+            {compressing && <p role="status">Preparando as fotos…</p>}
+            {!!photos.length && (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {photos.map((photo, i) => (
+                  <div key={photo.preview} className="relative text-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
+                      className="aspect-[4/3] w-full rounded-xl object-cover"
                       src={photo.preview}
-                      alt={`Pré-visualização da foto ${index + 1}`}
-                      className="h-40 w-full rounded-md object-cover"
+                      alt={"Prévia da foto " + (i + 1)}
                     />
-                    <p className="mt-2 truncate text-center text-xs text-gray-500">
-                      Foto {index + 1}: {photo.file.name}
-                    </p>
-                    <p className="text-center text-[11px] text-emerald-700">
-                      {(photo.file.size / (1024 * 1024)).toFixed(2)} MB
-                    </p>
                     <button
                       type="button"
-                      onClick={() => removePhoto(index)}
-                      disabled={busy}
-                      className="mt-2 w-full rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-60"
+                      aria-label={"Remover foto " + (i + 1)}
+                      onClick={() => removePhoto(photo)}
+                      className="absolute top-1 right-1 rounded-full bg-white p-2 shadow"
                     >
-                      Remover
+                      <X size={18} />
                     </button>
+                    {i === 0 ? (
+                      <span className="block py-2 text-emerald-800">Capa</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="py-2 underline"
+                        onClick={() =>
+                          setPhotos([
+                            photo,
+                            ...photos.filter((p) => p !== photo),
+                          ])
+                        }
+                      >
+                        Usar como capa
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
             )}
-          </div>
-        </div>
-
-        {errorMessage && (
-          <div
-            className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800"
-            role="alert"
-          >
-            {errorMessage}
-          </div>
+            <div className={grid}>
+              <label>
+                Cidade
+                <input
+                  {...field("city")}
+                  required
+                  maxLength={100}
+                  autoComplete="address-level2"
+                  placeholder="Ex. São Paulo"
+                />
+              </label>
+              <label>
+                Estado
+                <select
+                  {...field("state")}
+                  required
+                  autoComplete="address-level1"
+                >
+                  <option value="" disabled>
+                    Selecione o estado
+                  </option>
+                  {brazilianStates.map(({ name, uf }) => (
+                    <option key={uf} value={uf}>
+                      {name} ({uf})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <label className="block">
+              WhatsApp com DDD
+              <input
+                {...field("whatsapp")}
+                required
+                type="tel"
+                autoComplete="tel-national"
+                placeholder="(11) 99999-9999"
+              />
+            </label>
+            <p className="text-sm leading-relaxed font-medium text-slate-600">
+              Seu número de WhatsApp ficará público. O e-mail da conta não
+              aparece no anúncio. Evite incluir dados pessoais na descrição ou
+              nas fotos.
+            </p>
+          </>
         )}
-
-        {successMessage && (
-          <div
-            className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
-            role="status"
-          >
-            {successMessage}
-          </div>
+        {step === 2 && (
+          <article className="space-y-4 wrap-anywhere">
+            {!!photos.length && (
+              <div className="flex flex-wrap gap-2">
+                {photos.map(({ preview }, i) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={preview}
+                    src={preview}
+                    alt={i === 0 ? "Capa" : "Foto " + (i + 1)}
+                    className={
+                      i === 0
+                        ? "max-h-80 w-full rounded-xl bg-slate-50 object-contain"
+                        : "size-20 rounded-lg object-cover"
+                    }
+                  />
+                ))}
+              </div>
+            )}
+            <p className="text-xs tracking-wider text-emerald-800 uppercase">
+              {[form.adType, form.subcategory].filter(Boolean).join(" · ")}
+            </p>
+            <h3 className="text-2xl font-extrabold">{title}</h3>
+            <p className="text-2xl font-extrabold text-emerald-800">
+              {formatBrazilianCurrency(price)}
+            </p>
+            <p className="whitespace-pre-wrap text-base leading-relaxed font-medium">
+              {description}
+            </p>
+            <p className="flex items-center gap-2 border-t border-slate-200 pt-4">
+              <MapPin size={16} />
+              {form.city.trim()}, {form.state}
+            </p>
+            <p>WhatsApp público · {form.whatsapp}</p>
+          </article>
         )}
-
-        <div>
-          <label htmlFor="whatsapp" className={labelClassName}>
-            Seu WhatsApp
-          </label>
-          <input
-            id="whatsapp"
-            type="tel"
-            inputMode="numeric"
-            required
-            disabled={busy}
-            value={form.whatsapp}
-            onChange={handleWhatsAppChange}
-            placeholder="(19) 99999-9999"
-            className={inputClassName}
-          />
-        </div>
-
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded-lg bg-gradient-to-r from-emerald-700 via-emerald-600 to-yellow-400 px-6 py-3.5 text-sm font-bold text-white shadow-md transition hover:brightness-105 focus:outline-none focus:ring-2 focus:ring-yellow-300 disabled:cursor-not-allowed disabled:opacity-70"
+      </fieldset>
+      {error && (
+        <div
+          role="alert"
+          className="mt-5 rounded-xl bg-red-50 p-4 font-medium text-red-800"
         >
-          {compressing
-            ? "Comprimindo imagem..."
-            : loading
-              ? "Publicando..."
-              : "Publicar anúncio"}
+          {error}{" "}
+          {expired && (
+            <a
+              href="/sign-in"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-bold underline"
+            >
+              Entrar em nova aba
+            </a>
+          )}
+        </div>
+      )}
+      <div className="mt-7 flex items-center justify-end gap-3 border-t border-slate-200 pt-5">
+        {step > 0 && (
+          <button
+            type="button"
+            className="mr-auto px-2 py-3 hover:underline"
+            disabled={busy}
+            onClick={() => go(step - 1)}
+          >
+            Voltar
+          </button>
+        )}
+        <button type="submit" className={button} disabled={busy}>
+          {loading
+            ? "Publicando…"
+            : ["Continuar", "Revisar anúncio", "Publicar anúncio"][step]}
+          <ArrowRight size={18} />
         </button>
       </div>
     </form>

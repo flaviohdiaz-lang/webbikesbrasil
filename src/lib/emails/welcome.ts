@@ -27,15 +27,15 @@ export function buildWelcomeEmailHtml({
         <td align="center">
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:16px;overflow:hidden;">
             <tr>
-              <td style="background-color:#064e3b;padding:24px 28px;text-align:center;">
+              <td style="background-color:#0a1733;padding:24px 28px;text-align:center;">
                 <p style="margin:0;font-size:22px;font-weight:700;color:#ffffff;">
-                  Web Bikes <span style="color:#fde047;">Brasil</span>
+                  Web Bikes <span style="color:#9dbdff;">Brasil</span>
                 </p>
               </td>
             </tr>
             <tr>
               <td style="padding:28px;">
-                <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#064e3b;">
+                <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#0a1733;">
                   Bem-vindo ao WebBikesBrasil! 🚲
                 </h1>
                 <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#374151;">
@@ -45,12 +45,12 @@ export function buildWelcomeEmailHtml({
                   No WebBikesBrasil você pode comprar e vender bicicletas, peças, acessórios e serviços com a comunidade ciclista de todo o Brasil.
                 </p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#374151;">
-                  <strong style="color:#064e3b;">Anúncios 100% grátis até o fim do ano!</strong>
-                  Publique quantos anúncios quiser sem pagar nada. Essa é a hora de vender sua bike mais rápido.
+                  <strong style="color:#0a1733;">Vai anunciar uma bicicleta?</strong>
+                  Informe marca, modelo, tamanho e estado de conservação. Use fotos recentes e mostre os componentes.
                 </p>
                 <table role="presentation" cellspacing="0" cellpadding="0" style="margin:0 auto 8px;">
                   <tr>
-                    <td align="center" style="border-radius:10px;background-color:#064e3b;">
+                    <td align="center" style="border-radius:10px;background-color:#0a1733;">
                       <a href="${safeAnunciarUrl}" style="display:inline-block;padding:14px 28px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none;">
                         Publicar meu primeiro anúncio
                       </a>
@@ -63,8 +63,8 @@ export function buildWelcomeEmailHtml({
               </td>
             </tr>
             <tr>
-              <td style="padding:16px 28px;background-color:#ecfdf5;border-top:1px solid #d1fae5;text-align:center;">
-                <p style="margin:0;font-size:12px;color:#065f46;">
+              <td style="padding:16px 28px;background-color:#edf2ff;border-top:1px solid #dbe5ff;text-align:center;">
+                <p style="margin:0;font-size:12px;color:#184ef2;">
                   © WebBikesBrasil · webbikesbrasil.com
                 </p>
               </td>
@@ -81,15 +81,13 @@ export function buildWelcomeEmailText({
   firstName,
   anunciarUrl,
 }: WelcomeEmailParams): string {
-  const greeting = firstName?.trim()
-    ? `Olá, ${firstName.trim()}!`
-    : "Olá!";
+  const greeting = firstName?.trim() ? `Olá, ${firstName.trim()}!` : "Olá!";
 
   return `${greeting}
 
 Bem-vindo ao WebBikesBrasil!
 
-É ótimo ter você com a gente. Anúncios são 100% grátis até o fim do ano — publique quantos quiser sem pagar nada.
+É ótimo ter você com a gente. Para anunciar, separe fotos recentes e os detalhes da sua bike.
 
 Publique seu primeiro anúncio: ${anunciarUrl}
 

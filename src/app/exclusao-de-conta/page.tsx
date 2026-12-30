@@ -1,18 +1,14 @@
-import NavbarLogo from "@/components/NavbarLogo";
 import Link from "next/link";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Exclusão de Conta — Web Bikes Brasil",
-  description:
-    "Saiba como excluir sua conta e seus dados do Web Bikes Brasil.",
+  description: "Saiba como excluir sua conta e seus dados do Web Bikes Brasil.",
 };
 
 export default function ExclusaoDeContaPage() {
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
-      <NavbarLogo />
-
       <header className="border-b border-gray-200 bg-white px-4 py-8">
         <div className="mx-auto max-w-3xl">
           <Link
@@ -60,8 +56,8 @@ export default function ExclusaoDeContaPage() {
                 <strong>&quot;Quero excluir minha conta&quot;</strong>.
               </li>
               <li className="leading-relaxed">
-                Digite <strong>EXCLUIR</strong> no campo de confirmação e
-                clique em <strong>&quot;Excluir conta definitivamente&quot;</strong>.
+                Digite <strong>EXCLUIR</strong> no campo de confirmação e clique
+                em <strong>&quot;Excluir conta definitivamente&quot;</strong>.
               </li>
             </ol>
             <p className="mt-4 leading-relaxed text-gray-700">
@@ -96,11 +92,11 @@ export default function ExclusaoDeContaPage() {
             </h2>
             <p className="mt-3 leading-relaxed text-gray-700">
               Por exigência da legislação brasileira (como normas fiscais e o
-              Marco Civil da Internet), podemos manter por um período
-              adicional registros de transações de pagamento processadas
-              através do Mercado Pago, mesmo após a exclusão da conta. Esses
-              registros são mantidos apenas pelo tempo exigido por lei e não
-              são mais associados a um perfil ativo no site.
+              Marco Civil da Internet), podemos manter por um período adicional
+              registros de transações de pagamento processadas através do
+              Mercado Pago, mesmo após a exclusão da conta. Esses registros são
+              mantidos apenas pelo tempo exigido por lei e não são mais
+              associados a um perfil ativo no site.
             </p>
           </section>
 
@@ -109,8 +105,8 @@ export default function ExclusaoDeContaPage() {
               Precisa de ajuda?
             </h2>
             <p className="mt-3 leading-relaxed text-gray-700">
-              Se você tiver dificuldades para excluir sua conta pelo site,
-              entre em contato pelo e-mail{" "}
+              Se você tiver dificuldades para excluir sua conta pelo site, entre
+              em contato pelo e-mail{" "}
               <a
                 href="mailto:flaviohdiaz@gmail.com"
                 className="font-medium text-emerald-900 underline underline-offset-2 hover:text-emerald-700"

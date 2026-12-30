@@ -8,7 +8,7 @@ import {
   type Plan,
   type PlanId,
 } from "@/data/plans";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const PaymentBrickCheckout = dynamic(
@@ -31,9 +31,7 @@ type CheckoutState = {
 
 export default function PlanosContent() {
   const searchParams = useSearchParams();
-  const status = searchParams.get("status");
-  const planoStatus = searchParams.get("plano");
-
+  const router = useRouter();
   const [loadingPlanId, setLoadingPlanId] = useState<PlanId | null>(null);
   const [checkout, setCheckout] = useState<CheckoutState>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +64,11 @@ export default function PlanosContent() {
         body: JSON.stringify({ planId }),
       });
 
+      if (response.status === 401) {
+        router.push("/sign-in?redirect_url=%2Fplanos");
+        return;
+      }
+
       const data = (await response.json()) as {
         preferenceId?: string;
         amount?: number;
@@ -95,31 +98,15 @@ export default function PlanosContent() {
 
   return (
     <>
-      {status && (
-        <div
-          className={`mb-8 rounded-xl border px-4 py-3 text-sm ${
-            status === "aprovado"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : status === "pendente"
-                ? "border-amber-200 bg-amber-50 text-amber-900"
-                : "border-red-200 bg-red-50 text-red-900"
-          }`}
+      {searchParams.get("retorno") === "mercadopago" && (
+        <p
+          role="status"
+          className="mb-8 rounded-xl bg-emerald-50 p-4 text-emerald-900"
         >
-          {status === "aprovado" && (
-            <p>
-              Pagamento aprovado
-              {planoStatus ? ` para o plano ${planoStatus}` : ""}. Obrigado!
-            </p>
-          )}
-          {status === "pendente" && (
-            <p>Pagamento pendente. Você será notificado quando for confirmado.</p>
-          )}
-          {status === "recusado" && (
-            <p>Pagamento não concluído. Tente novamente ou escolha outro meio.</p>
-          )}
-        </div>
+          Confira o status da operação no Mercado Pago antes de fazer um novo
+          pagamento.
+        </p>
       )}
-
       {error && (
         <div className="mb-8 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {error}
@@ -137,6 +124,7 @@ export default function PlanosContent() {
               key={plan.id}
               plan={plan}
               loading={loadingPlanId === plan.id}
+              disabled={loadingPlanId !== null}
               onPay={() => handlePay(plan.id)}
             />
           ))}
@@ -152,6 +140,7 @@ export default function PlanosContent() {
           <PlanCard
             plan={avulsoPlan}
             loading={loadingPlanId === avulsoPlan.id}
+            disabled={loadingPlanId !== null}
             onPay={() => handlePay(avulsoPlan.id)}
           />
         </div>
@@ -187,16 +176,20 @@ export default function PlanosContent() {
 function PlanCard({
   plan,
   loading,
+  disabled,
   onPay,
 }: {
   plan: Plan;
   loading: boolean;
+  disabled: boolean;
   onPay: () => void;
 }) {
   return (
     <article
       className={`relative flex flex-col rounded-2xl border bg-white p-6 shadow-sm ${
-        plan.badge ? "border-emerald-500 ring-2 ring-emerald-500/20" : "border-gray-200"
+        plan.badge
+          ? "border-emerald-500 ring-2 ring-emerald-500/20"
+          : "border-gray-200"
       }`}
     >
       {plan.badge && (
@@ -225,7 +218,7 @@ function PlanCard({
       <button
         type="button"
         onClick={onPay}
-        disabled={loading}
+        disabled={disabled}
         className="mt-6 w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
       >
         {loading ? "Preparando pagamento..." : "Pagar com Mercado Pago"}

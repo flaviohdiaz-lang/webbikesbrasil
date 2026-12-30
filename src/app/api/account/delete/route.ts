@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 
 function extrairCaminhoDoArquivo(url: string | null): string | null {
   if (!url) return null;
-  const marcador = `/${ANUNCIOS_STORAGE_BUCKET}/`;
+  const marcador = `/storage/v1/object/public/${ANUNCIOS_STORAGE_BUCKET}/`;
   const indice = url.indexOf(marcador);
   if (indice === -1) return null;
   return url.slice(indice + marcador.length);
@@ -24,56 +24,56 @@ export async function POST() {
   }
 
   try {
-    if (isSupabaseConfigured()) {
-      const supabase = createSupabaseAdmin();
+    if (!isSupabaseConfigured())
+      return NextResponse.json(
+        { error: "Serviço indisponível." },
+        { status: 503 },
+      );
+    const supabase = createSupabaseAdmin();
 
-      // Busca os anúncios do usuário para apagar também as fotos no Storage.
-      const { data: anuncios, error: buscaError } = await supabase
-        .from("anuncios")
-        .select("id, foto_url, foto_url2, foto_url3")
-        .eq("user_id", userId);
+    // Busca os anúncios do usuário para apagar também as fotos no Storage.
+    const { data: anuncios, error: buscaError } = await supabase
+      .from("anuncios")
+      .select("id, foto_url, foto_url2, foto_url3")
+      .eq("user_id", userId);
 
-      if (buscaError) {
-        console.error("[api/account/delete] Erro ao buscar anúncios:", buscaError);
+    if (buscaError) {
+      throw buscaError;
+    }
+
+    if (anuncios && anuncios.length > 0) {
+      const caminhos = anuncios
+        .flatMap((anuncio) => [
+          extrairCaminhoDoArquivo(anuncio.foto_url),
+          extrairCaminhoDoArquivo(anuncio.foto_url2),
+          extrairCaminhoDoArquivo(anuncio.foto_url3),
+        ])
+        .filter((caminho): caminho is string => Boolean(caminho));
+
+      if (caminhos.length > 0) {
+        const { error: storageError } = await supabase.storage
+          .from(ANUNCIOS_STORAGE_BUCKET)
+          .remove(caminhos);
+
+        if (storageError) {
+          throw storageError;
+        }
       }
 
-      if (anuncios && anuncios.length > 0) {
-        const caminhos = anuncios
-          .flatMap((anuncio) => [
-            extrairCaminhoDoArquivo(anuncio.foto_url),
-            extrairCaminhoDoArquivo(anuncio.foto_url2),
-            extrairCaminhoDoArquivo(anuncio.foto_url3),
-          ])
-          .filter((caminho): caminho is string => Boolean(caminho));
+      const { error: deleteError } = await supabase
+        .from("anuncios")
+        .delete()
+        .eq("user_id", userId);
 
-        if (caminhos.length > 0) {
-          const { error: storageError } = await supabase.storage
-            .from(ANUNCIOS_STORAGE_BUCKET)
-            .remove(caminhos);
-
-          if (storageError) {
-            console.error(
-              "[api/account/delete] Erro ao remover fotos do Storage:",
-              storageError,
-            );
-          }
-        }
-
-        const { error: deleteError } = await supabase
-          .from("anuncios")
-          .delete()
-          .eq("user_id", userId);
-
-        if (deleteError) {
-          console.error(
-            "[api/account/delete] Erro ao excluir anúncios:",
-            deleteError,
-          );
-          return NextResponse.json(
-            { error: "Erro ao excluir os anúncios da conta." },
-            { status: 500 },
-          );
-        }
+      if (deleteError) {
+        console.error(
+          "[api/account/delete] Erro ao excluir anúncios:",
+          deleteError,
+        );
+        return NextResponse.json(
+          { error: "Erro ao excluir os anúncios da conta." },
+          { status: 500 },
+        );
       }
     }
 
@@ -83,11 +83,12 @@ export async function POST() {
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error("[api/account/delete]", error);
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Erro inesperado ao excluir a conta.";
-
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json(
+      {
+        error:
+          "Não foi possível concluir a exclusão. Tente de novo ou contate o suporte.",
+      },
+      { status: 500 },
+    );
   }
 }

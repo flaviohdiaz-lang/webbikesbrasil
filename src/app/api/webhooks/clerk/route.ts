@@ -68,7 +68,10 @@ export async function POST(request: Request) {
     }) as ClerkWebhookEvent;
   } catch (error) {
     console.error("[webhooks/clerk] Assinatura inválida:", error);
-    return NextResponse.json({ error: "Assinatura inválida." }, { status: 400 });
+    return NextResponse.json(
+      { error: "Assinatura inválida." },
+      { status: 400 },
+    );
   }
 
   if (event.type === "user.created") {
@@ -81,10 +84,11 @@ export async function POST(request: Request) {
     }
 
     try {
-      await sendWelcomeEmail({
+      const emailed = await sendWelcomeEmail({
         to: email,
         firstName: data.first_name,
       });
+      return NextResponse.json({ ok: true, emailed });
     } catch (error) {
       console.error("[webhooks/clerk] Falha ao enviar boas-vindas:", error);
       // Ainda retorna 200 para o Clerk não reenviar indefinidamente por falha de e-mail.

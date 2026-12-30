@@ -1,128 +1,168 @@
-'use client'
+"use client";
 
-import { useEffect, useState } from 'react'
-import { useUser, useClerk } from '@clerk/nextjs'
-import { useRouter } from 'next/navigation'
-import { createClient } from '@supabase/supabase-js'
-import Link from 'next/link'
-import Image from 'next/image'
-import { formatarPreco, formatarData } from '@/lib/categorias'
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-)
-
-interface Anuncio {
-  id: string
-  created_at: string
-  titulo: string
-  categoria: string
-  subcategoria: string
-  preco: number
-  cidade: string
-  estado: string
-  foto_url: string
-}
+import { useState } from "react";
+import { useUser, useClerk } from "@clerk/nextjs";
+import { useRouter } from "next/navigation";
+import useSWR from "swr";
+import type { Resultados } from "@/lib/supabase/anuncios";
+import Link from "next/link";
+import Image from "next/image";
+import { formatarPreco, formatarData } from "@/lib/categorias";
 
 export default function MinhaConta() {
-  const { user, isLoaded } = useUser()
-  const { signOut } = useClerk()
-  const router = useRouter()
-  const [anuncios, setAnuncios] = useState<Anuncio[]>([])
-  const [loading, setLoading] = useState(true)
-  const [excluindo, setExcluindo] = useState<string | null>(null)
-  const [mostrarExclusaoConta, setMostrarExclusaoConta] = useState(false)
-  const [confirmacaoTexto, setConfirmacaoTexto] = useState('')
-  const [excluindoConta, setExcluindoConta] = useState(false)
-  const [erroExclusaoConta, setErroExclusaoConta] = useState<string | null>(null)
+  const { user, isLoaded } = useUser();
+  const { signOut, openUserProfile } = useClerk();
+  const router = useRouter();
+  const [pagina, setPagina] = useState(1);
+  const {
+    data,
+    error,
+    isLoading: loading,
+    mutate,
+  } = useSWR<Resultados>(
+    user ? ["/api/account/anuncios", user.id, pagina] : null,
+    async () => {
+      const response = await fetch("/api/account/anuncios?pagina=" + pagina);
+      if (!response.ok) throw new Error("Falha ao buscar anúncios");
+      return response.json();
+    },
+  );
+  const anuncios = data?.anuncios ?? [];
+  const [aviso, setAviso] = useState("");
+  const [editando, setEditando] = useState<string | null>(null);
+  const [excluindo, setExcluindo] = useState<string | null>(null);
+  const [mostrarExclusaoConta, setMostrarExclusaoConta] = useState(false);
+  const [confirmacaoTexto, setConfirmacaoTexto] = useState("");
+  const [excluindoConta, setExcluindoConta] = useState(false);
+  const [erroExclusaoConta, setErroExclusaoConta] = useState<string | null>(
+    null,
+  );
 
-  useEffect(() => {
-    if (!user) return
-    buscarMeusAnuncios()
-  }, [user])
-
-  async function buscarMeusAnuncios() {
-    setLoading(true)
-    const { data } = await supabase
-      .from('anuncios')
-      .select('*')
-      .eq('user_id', user!.id)
-      .order('created_at', { ascending: false })
-    setAnuncios(data ?? [])
-    setLoading(false)
+  async function alterar(id: string, preco?: number) {
+    if (
+      preco === undefined &&
+      !window.confirm("Excluir este anúncio e suas fotos?")
+    )
+      return;
+    setExcluindo(id);
+    setAviso("");
+    try {
+      const res = await fetch(
+        "/api/anuncios/" + id,
+        preco === undefined
+          ? { method: "DELETE" }
+          : {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ preco }),
+            },
+      );
+      const result = await res.json();
+      if (!res.ok) throw new Error(result.error);
+      setEditando(null);
+      setAviso(
+        result.warning ??
+          (preco === undefined ? "Anúncio excluído." : "Preço atualizado."),
+      );
+      if (preco === undefined && pagina > 1 && anuncios.length === 1)
+        setPagina(pagina - 1);
+      else await mutate();
+    } catch (err) {
+      setAviso(err instanceof Error ? err.message : "Tente novamente.");
+    } finally {
+      setExcluindo(null);
+    }
   }
-
-  async function excluirAnuncio(id: string) {
-    const confirmar = window.confirm('Tem certeza que deseja excluir este anuncio?')
-    if (!confirmar) return
-
-    setExcluindo(id)
-    await supabase.from('anuncios').delete().eq('id', id)
-    setAnuncios(prev => prev.filter(a => a.id !== id))
-    setExcluindo(null)
-  }
-
   async function excluirConta() {
-    if (confirmacaoTexto.trim().toUpperCase() !== 'EXCLUIR') return
+    if (confirmacaoTexto.trim().toUpperCase() !== "EXCLUIR") return;
 
-    setExcluindoConta(true)
-    setErroExclusaoConta(null)
+    setExcluindoConta(true);
+    setErroExclusaoConta(null);
 
     try {
-      const resposta = await fetch('/api/account/delete', { method: 'POST' })
+      const resposta = await fetch("/api/account/delete", { method: "POST" });
 
       if (!resposta.ok) {
-        const dados = await resposta.json().catch(() => null)
-        throw new Error(dados?.error ?? 'Nao foi possivel excluir a conta.')
+        const dados = await resposta.json().catch(() => null);
+        throw new Error(dados?.error ?? "Não foi possível excluir a conta.");
       }
 
-      await signOut()
-      router.push('/')
+      await signOut();
+      router.push("/");
     } catch (erro) {
       setErroExclusaoConta(
-        erro instanceof Error ? erro.message : 'Nao foi possivel excluir a conta.'
-      )
-      setExcluindoConta(false)
+        erro instanceof Error
+          ? erro.message
+          : "Não foi possível excluir a conta.",
+      );
+      setExcluindoConta(false);
     }
   }
 
-  if (!isLoaded) return null
+  if (!isLoaded) return <p className="wrap py-8">Carregando conta…</p>;
 
   if (!user) {
     return (
       <main className="max-w-2xl mx-auto px-4 py-20 text-center">
-        <p className="text-gray-500 mb-4">Voce precisa estar logado para acessar esta pagina.</p>
-        <Link href="/sign-in" className="bg-green-700 text-white px-6 py-2 rounded-lg text-sm hover:bg-green-800">
+        <p className="text-gray-500 mb-4">
+          Entre para gerenciar seus anúncios.
+        </p>
+        <Link
+          href="/sign-in?redirect_url=%2Fminha-conta"
+          className="bg-green-700 text-white px-6 py-2 rounded-lg text-sm hover:bg-green-800"
+        >
           Entrar
         </Link>
       </main>
-    )
+    );
   }
 
   return (
     <main className="max-w-4xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-wrap gap-4 items-center justify-between mb-8">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Minha conta</h1>
-          <p className="text-sm text-gray-400 mt-1">{user.emailAddresses[0].emailAddress}</p>
+          <p className="text-sm text-gray-600 mt-1">
+            {user.primaryEmailAddress?.emailAddress ?? user.fullName}
+          </p>
         </div>
         <Link
           href="/anunciar"
-          className="h-9 px-4 rounded-lg bg-green-700 text-white text-sm font-medium hover:bg-green-800 transition-colors flex items-center gap-2"
+          className="h-11 px-5 rounded-xl bg-emerald-800 text-white text-sm font-medium hover:bg-green-800 transition-colors flex items-center gap-2"
         >
-          + Novo anuncio
+          + Novo anúncio
         </Link>
       </div>
 
+      <div className="mb-8 flex gap-6 border-b border-slate-200 pb-6 text-sm font-bold text-emerald-800">
+        <button onClick={() => openUserProfile()}>Editar perfil</button>
+        <Link href="/favoritos">Favoritos</Link>
+        <Link href="/sign-out">Sair</Link>
+      </div>
+      {error && (
+        <p role="alert">
+          Não foi possível carregar os anúncios.{" "}
+          <button className="underline" onClick={() => mutate()}>
+            Tentar novamente
+          </button>
+        </p>
+      )}
+      {aviso && (
+        <p className="mb-4 rounded-xl bg-white p-4" role="status">
+          {aviso}
+        </p>
+      )}
       <h2 className="text-lg font-medium text-gray-800 mb-4">
-        Meus anuncios {!loading && `(${anuncios.length})`}
+        Meus anúncios {data && `(${data.total})`}
       </h2>
 
       {loading && (
         <div className="space-y-3">
-          {[1, 2, 3].map(i => (
-            <div key={i} className="bg-white rounded-2xl border border-gray-100 p-4 animate-pulse">
+          {[1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="bg-white rounded-2xl border border-gray-100 p-4 animate-pulse"
+            >
               <div className="flex gap-4">
                 <div className="w-24 h-24 bg-gray-100 rounded-xl" />
                 <div className="flex-1 space-y-2">
@@ -136,25 +176,27 @@ export default function MinhaConta() {
         </div>
       )}
 
-      {!loading && anuncios.length === 0 && (
+      {!loading && !error && anuncios.length === 0 && (
         <div className="text-center py-20 bg-white rounded-2xl border border-gray-100">
-          <p className="text-gray-400 mb-4">Voce ainda nao tem nenhum anuncio.</p>
+          <p className="text-gray-600 mb-4">
+            Você ainda não tem nenhum anúncio.
+          </p>
           <Link
             href="/anunciar"
             className="bg-green-700 text-white px-6 py-2 rounded-lg text-sm hover:bg-green-800"
           >
-            Criar primeiro anuncio
+            Criar primeiro anúncio
           </Link>
         </div>
       )}
 
       <div className="space-y-3">
-        {anuncios.map(anuncio => (
+        {anuncios.map((anuncio) => (
           <div
             key={anuncio.id}
-            className="bg-white rounded-2xl border border-gray-100 p-4 flex gap-4 items-center hover:border-gray-200 transition-colors"
+            className="bg-white rounded-2xl border border-gray-100 p-3 flex gap-2 sm:gap-4 items-center hover:border-gray-200 transition-colors"
           >
-            <div className="relative w-24 h-24 rounded-xl overflow-hidden bg-gray-50 flex-shrink-0">
+            <div className="relative w-14 sm:w-24 h-24 rounded-xl overflow-hidden bg-gray-50 flex-shrink-0">
               {anuncio.foto_url ? (
                 <Image
                   src={anuncio.foto_url}
@@ -164,8 +206,18 @@ export default function MinhaConta() {
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-gray-200">
-                  <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  <svg
+                    className="w-8 h-8"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={1.5}
+                      d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+                    />
                   </svg>
                 </div>
               )}
@@ -173,37 +225,99 @@ export default function MinhaConta() {
 
             <div className="flex-1 min-w-0">
               <p className="text-[11px] text-green-700 font-medium uppercase tracking-wide">
-                {anuncio.categoria}{anuncio.subcategoria ? ' · ' + anuncio.subcategoria : ''}
+                {anuncio.categoria}
+                {anuncio.subcategoria ? " · " + anuncio.subcategoria : ""}
               </p>
-              <h3 className="font-medium text-gray-900 truncate mt-0.5">{anuncio.titulo}</h3>
-              <p className="text-lg font-semibold text-gray-900">{formatarPreco(anuncio.preco)}</p>
-              <p className="text-xs text-gray-400">{anuncio.cidade}, {anuncio.estado} · {formatarData(anuncio.created_at)}</p>
+              <h3 className="font-medium text-gray-900 truncate mt-0.5">
+                {anuncio.titulo}
+              </h3>
+              <p className="text-lg font-semibold text-gray-900">
+                {formatarPreco(anuncio.preco)}
+              </p>
+              {editando === anuncio.id && (
+                <form
+                  className="my-2 flex flex-wrap gap-2 text-sm"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    alterar(
+                      anuncio.id,
+                      Number(new FormData(e.currentTarget).get("preco")),
+                    );
+                  }}
+                >
+                  <input
+                    className="w-full max-w-40 rounded-md border border-gray-300 p-2"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    max="999999999.99"
+                    required
+                    aria-label="Novo preço"
+                    name="preco"
+                    defaultValue={anuncio.preco}
+                  />
+                  <button
+                    disabled={!!excluindo}
+                    className="font-bold text-emerald-800"
+                  >
+                    Salvar
+                  </button>
+                </form>
+              )}
+              <p className="text-xs text-gray-600">
+                {anuncio.cidade}, {anuncio.estado} ·{" "}
+                {formatarData(anuncio.created_at)}
+              </p>
             </div>
 
             <div className="flex flex-col gap-2 flex-shrink-0">
               <Link
-                href={'/anuncios/' + anuncio.id}
+                href={"/anuncios/" + anuncio.id}
                 className="text-xs px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 text-center"
               >
                 Ver
               </Link>
               <button
-                onClick={() => excluirAnuncio(anuncio.id)}
-                disabled={excluindo === anuncio.id}
+                className="rounded-lg border border-gray-200 px-2 py-1.5 text-xs"
+                onClick={() =>
+                  setEditando(editando === anuncio.id ? null : anuncio.id)
+                }
+              >
+                {editando === anuncio.id ? "Cancelar" : "Editar preço"}
+              </button>
+              <button
+                onClick={() => alterar(anuncio.id)}
+                disabled={!!excluindo}
                 className="text-xs px-3 py-1.5 rounded-lg border border-red-100 text-red-500 hover:bg-red-50 disabled:opacity-40"
               >
-                {excluindo === anuncio.id ? '...' : 'Excluir'}
+                {excluindo === anuncio.id ? "..." : "Excluir"}
               </button>
             </div>
           </div>
         ))}
       </div>
 
+      {data && data.paginas > 1 && (
+        <nav className="mt-6 flex justify-center gap-4 text-sm">
+          <button disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>
+            Anterior
+          </button>
+          {pagina} / {data.paginas}
+          <button
+            disabled={pagina >= data.paginas}
+            onClick={() => setPagina(pagina + 1)}
+          >
+            Próxima
+          </button>
+        </nav>
+      )}
       <div className="mt-12 rounded-2xl border border-red-100 bg-red-50/40 p-6">
-        <h2 className="text-sm font-semibold text-red-700">Excluir minha conta</h2>
+        <h2 className="text-sm font-semibold text-red-700">
+          Excluir minha conta
+        </h2>
         <p className="mt-1 text-sm text-gray-600">
-          Isso vai apagar permanentemente sua conta, seus anuncios e suas fotos do Web Bikes Brasil.
-          Essa acao nao pode ser desfeita.
+          Isso vai apagar permanentemente sua conta, seus anúncios e suas fotos
+          do Web Bikes Brasil. Essa ação não pode ser desfeita.
         </p>
 
         {!mostrarExclusaoConta && (
@@ -236,16 +350,21 @@ export default function MinhaConta() {
             <div className="flex gap-2">
               <button
                 onClick={excluirConta}
-                disabled={confirmacaoTexto.trim().toUpperCase() !== 'EXCLUIR' || excluindoConta}
+                disabled={
+                  confirmacaoTexto.trim().toUpperCase() !== "EXCLUIR" ||
+                  excluindoConta
+                }
                 className="text-sm px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-40"
               >
-                {excluindoConta ? 'Excluindo...' : 'Excluir conta definitivamente'}
+                {excluindoConta
+                  ? "Excluindo..."
+                  : "Excluir conta definitivamente"}
               </button>
               <button
                 onClick={() => {
-                  setMostrarExclusaoConta(false)
-                  setConfirmacaoTexto('')
-                  setErroExclusaoConta(null)
+                  setMostrarExclusaoConta(false);
+                  setConfirmacaoTexto("");
+                  setErroExclusaoConta(null);
                 }}
                 disabled={excluindoConta}
                 className="text-sm px-4 py-2 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50"
@@ -257,5 +376,5 @@ export default function MinhaConta() {
         )}
       </div>
     </main>
-  )
+  );
 }
