@@ -1,26 +1,44 @@
 import imageCompression from "browser-image-compression";
 
-const ALLOWED_TYPES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+const ALLOWED_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+]);
 
 /** Tamanho máximo aceito do arquivo original (antes da compressão). */
 export const MAX_ORIGINAL_PHOTO_SIZE = 20 * 1024 * 1024;
 
-/** Tamanho máximo após compressão (alvo ~1.5 MB, limite duro 2 MB). */
-export const MAX_COMPRESSED_PHOTO_SIZE = 2 * 1024 * 1024;
-const TARGET_COMPRESSED_MB = 1.5;
+/** Tamanho máximo após compressão (alvo ~1 MB, limite duro 1,2 MB). */
+export const MAX_COMPRESSED_PHOTO_SIZE = Math.floor(1.2 * 1024 * 1024);
+const TARGET_COMPRESSED_MB = 1;
 
 export function isAllowedImageType(file: File): boolean {
-  if (ALLOWED_TYPES.has(file.type)) return true;
+  if (file.type) return ALLOWED_TYPES.has(file.type);
 
   // Alguns browsers enviam type vazio; valida pela extensão.
   const extension = file.name.split(".").pop()?.toLowerCase();
-  return extension === "jpg" || extension === "jpeg" || extension === "png" || extension === "webp";
+  return (
+    extension === "jpg" ||
+    extension === "jpeg" ||
+    extension === "png" ||
+    extension === "webp"
+  );
 }
 
-function toCompressedFile(blob: Blob, originalName: string, mimeType: string): File {
+function toCompressedFile(
+  blob: Blob,
+  originalName: string,
+  mimeType: string,
+): File {
   const baseName = originalName.replace(/\.[^.]+$/, "") || "foto";
   const extension =
-    mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
+    mimeType === "image/png"
+      ? "png"
+      : mimeType === "image/webp"
+        ? "webp"
+        : "jpg";
 
   return new File([blob], `${baseName}.${extension}`, {
     type: mimeType,
@@ -43,6 +61,20 @@ export async function compressListingPhoto(file: File): Promise<File> {
     );
   }
 
+  if (!file.type) {
+    const ext = file.name.split(".").pop()?.toLowerCase();
+    const type =
+      ext === "png"
+        ? "image/png"
+        : ext === "webp"
+          ? "image/webp"
+          : "image/jpeg";
+    file = new File([file], file.name, {
+      type,
+      lastModified: file.lastModified,
+    });
+  }
+
   // Já está dentro do alvo: não comprime de novo.
   if (file.size <= TARGET_COMPRESSED_MB * 1024 * 1024) {
     return file;
@@ -56,7 +88,7 @@ export async function compressListingPhoto(file: File): Promise<File> {
       // Mantém orientação EXIF (retrato/paisagem) corretamente.
       preserveExif: false,
       initialQuality: 0.8,
-      fileType: file.type === "image/png" ? "image/png" : "image/jpeg",
+      fileType: "image/jpeg",
     });
 
     const mimeType = compressed.type || "image/jpeg";
@@ -67,13 +99,16 @@ export async function compressListingPhoto(file: File): Promise<File> {
 
     if (result.size > MAX_COMPRESSED_PHOTO_SIZE) {
       throw new Error(
-        `Não foi possível reduzir a foto "${file.name}" o suficiente (ficou acima de 2 MB). Tente outra imagem ou uma resolução menor.`,
+        `Não foi possível reduzir a foto "${file.name}" o suficiente (ficou acima de 1,2 MB). Tente outra imagem ou uma resolução menor.`,
       );
     }
 
     return result;
   } catch (error) {
-    if (error instanceof Error && error.message.includes("Não foi possível reduzir")) {
+    if (
+      error instanceof Error &&
+      error.message.includes("Não foi possível reduzir")
+    ) {
       throw error;
     }
 

@@ -1,10 +1,11 @@
-import { Payment } from "mercadopago";
-import { randomUUID } from "crypto";
+import { Payment, Preference } from "mercadopago";
+import { getPlanById } from "@/data/plans";
 import type { PaymentCreateRequest } from "mercadopago/dist/clients/payment/create/types";
 import { getMercadoPagoClient } from "@/lib/mercadopago";
 import { extractPixPaymentDetails } from "@/lib/mercadopago-pix";
 
 type BrickPaymentPayload = {
+  preferenceId: string;
   formData?: Record<string, unknown>;
   paymentType?: string;
   selectedPaymentMethod?: string;
@@ -57,9 +58,7 @@ function normalizeBrickPayload(payload: BrickPaymentPayload) {
     transaction_amount: transactionAmount,
     payment_method_id: paymentMethodId,
     payer,
-    description: "Web Bikes Brasil — pagamento",
     statement_descriptor: "WEB BIKES BR",
-    external_reference: `web-bikes-payment-${Date.now()}`,
   };
 
   if (raw.token) body.token = String(raw.token);
@@ -70,29 +69,46 @@ function normalizeBrickPayload(payload: BrickPaymentPayload) {
   return body;
 }
 
-export async function createPaymentFromBrick(payload: BrickPaymentPayload) {
+export async function createPaymentFromBrick(
+  payload: BrickPaymentPayload,
+  userId: string,
+) {
   const body = normalizeBrickPayload(payload);
-
-  if (!body.transaction_amount || Number.isNaN(body.transaction_amount)) {
-    throw new Error("Valor da transação inválido.");
-  }
-
-  if (!body.payment_method_id) {
-    throw new Error("Método de pagamento não informado.");
-  }
-
-  if (!body.payer?.email) {
-    throw new Error("E-mail do pagador é obrigatório.");
-  }
+  if (!body.payment_method_id || !body.payer?.email) return null;
 
   const client = getMercadoPagoClient();
+  const preference = await new Preference(client).get({
+    preferenceId: payload.preferenceId,
+  });
+  const plan = getPlanById(preference.metadata?.plan_id);
+  const reference = preference.external_reference;
+  const item = preference.items?.[0];
+  if (
+    !reference ||
+    !plan ||
+    preference.metadata?.user_id !== userId ||
+    item?.id !== plan.id ||
+    Number(item.unit_price) !== plan.price ||
+    body.transaction_amount !== plan.price
+  )
+    return null;
+
+  body.description = "Web Bikes Brasil — " + plan.name;
+  body.transaction_amount = plan.price;
+  body.external_reference = reference;
+  body.metadata = {
+    plan_id: plan.id,
+    user_id: userId,
+    preference_id: payload.preferenceId,
+  };
   const paymentClient = new Payment(client);
 
   const payment = await paymentClient.create({
     body,
-    requestOptions: { idempotencyKey: randomUUID() },
+    requestOptions: { idempotencyKey: reference },
   });
 
+  if (!payment.id) throw new Error("Pagamento sem identificador.");
   const pix = extractPixPaymentDetails(payment);
 
   return {

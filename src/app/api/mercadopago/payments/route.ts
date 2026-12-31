@@ -1,45 +1,48 @@
-import { NextResponse } from "next/server";
-import { isMercadoPagoConfigured } from "@/lib/mercadopago";
+import { auth } from "@clerk/nextjs/server";
+import { isCheckoutEnabled } from "@/lib/mercadopago";
 import { createPaymentFromBrick } from "@/lib/mercadopago-payment";
 
-function getMercadoPagoErrorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String((error as { message: unknown }).message);
-  }
-  return "Erro desconhecido ao comunicar com o Mercado Pago.";
-}
-
 export async function POST(request: Request) {
+  if (!isCheckoutEnabled()) {
+    return Response.json(
+      { error: "Planos pagos indisponíveis." },
+      { status: 503 },
+    );
+  }
+  const { userId } = await auth();
+  if (!userId) {
+    return Response.json(
+      { error: "Entre na sua conta para continuar." },
+      { status: 401 },
+    );
+  }
+  const body = await request.json().catch(() => null);
+  if (
+    typeof body?.preferenceId !== "string" ||
+    !/^[a-zA-Z0-9_-]{1,120}$/.test(body.preferenceId) ||
+    !body.formData
+  ) {
+    return Response.json(
+      { error: "Dados de pagamento inválidos." },
+      { status: 400 },
+    );
+  }
   try {
-    if (!isMercadoPagoConfigured()) {
-      return NextResponse.json(
-        {
-          error:
-            "Mercado Pago não configurado. Adicione suas chaves em .env.local.",
-        },
-        { status: 503 },
+    const result = await createPaymentFromBrick(body, userId);
+    if (!result) {
+      return Response.json(
+        { error: "Confira o plano e os dados de pagamento." },
+        { status: 400 },
       );
     }
-
-    const payload = await request.json();
-
-    const result = await createPaymentFromBrick(payload);
-
-    return NextResponse.json(result);
-  } catch (error) {
-    const detail = getMercadoPagoErrorMessage(error);
-    console.error("[mercadopago/payments]", detail, error);
-
-    const isDev = process.env.NODE_ENV === "development";
-
-    return NextResponse.json(
+    return Response.json(result);
+  } catch {
+    return Response.json(
       {
-        error: isDev
-          ? `Erro ao processar pagamento: ${detail}`
-          : "Erro ao processar pagamento.",
+        error:
+          "Não foi possível confirmar a operação. Consulte o Mercado Pago antes de tentar novamente.",
       },
-      { status: 500 },
+      { status: 502 },
     );
   }
 }

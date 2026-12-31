@@ -31,9 +31,7 @@ export async function GET(request: Request) {
   }
 
   const authHeader = request.headers.get("authorization");
-  const senhaFornecida = new URL(request.url).searchParams.get("senha");
-  const autorizado =
-    authHeader === `Bearer ${secret}` || senhaFornecida === secret;
+  const autorizado = authHeader === `Bearer ${secret}`;
 
   if (!autorizado) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
@@ -84,6 +82,10 @@ export async function GET(request: Request) {
       console.error(
         "[cron/expirar-anuncios] Falha ao remover fotos:",
         storageError.message,
+      );
+      return NextResponse.json(
+        { error: "Erro ao remover fotos." },
+        { status: 503 },
       );
     }
   }

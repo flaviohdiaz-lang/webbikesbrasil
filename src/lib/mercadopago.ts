@@ -1,8 +1,8 @@
 import { MercadoPagoConfig, Preference } from "mercadopago";
-import type { PlanId } from "@/data/plans";
-import { getPlanById } from "@/data/plans";
+import type { Plan } from "@/data/plans";
+import { randomUUID } from "node:crypto";
 
-export function isMercadoPagoConfigured(): boolean {
+export function isCheckoutEnabled(): boolean {
   const publicKey = process.env.NEXT_PUBLIC_MP_PUBLIC_KEY;
   const accessToken = process.env.MP_ACCESS_TOKEN;
 
@@ -14,10 +14,11 @@ export function isMercadoPagoConfigured(): boolean {
   ];
 
   return Boolean(
+    process.env.ENABLE_CHECKOUT === "true" &&
     publicKey &&
-      accessToken &&
-      !placeholders.includes(publicKey) &&
-      !placeholders.includes(accessToken),
+    accessToken &&
+    !placeholders.includes(publicKey) &&
+    !placeholders.includes(accessToken),
   );
 }
 
@@ -35,19 +36,12 @@ export function getMercadoPagoClient() {
   return new MercadoPagoConfig({ accessToken });
 }
 
-export async function createPaymentPreference(planId: PlanId, origin: string) {
-  const plan = getPlanById(planId);
-
-  if (!plan) {
-    throw new Error("Plano inválido.");
-  }
-
-  const client = getMercadoPagoClient();
-  const preference = new Preference(client);
-  const baseUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? origin).replace(
-    /\/$/,
-    "",
-  );
+export async function createPaymentPreference(plan: Plan, userId: string) {
+  const preference = new Preference(getMercadoPagoClient());
+  const baseUrl = new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://webbikesbrasil.com",
+  ).origin;
+  const reference = randomUUID();
   const isHttps = baseUrl.startsWith("https://");
 
   const response = await preference.create({
@@ -63,16 +57,17 @@ export async function createPaymentPreference(planId: PlanId, origin: string) {
         },
       ],
       back_urls: {
-        success: `${baseUrl}/planos?status=aprovado&plano=${plan.id}`,
-        failure: `${baseUrl}/planos?status=recusado&plano=${plan.id}`,
-        pending: `${baseUrl}/planos?status=pendente&plano=${plan.id}`,
+        success: `${baseUrl}/planos?retorno=mercadopago`,
+        failure: `${baseUrl}/planos?retorno=mercadopago`,
+        pending: `${baseUrl}/planos?retorno=mercadopago`,
       },
       // auto_return só funciona com URLs HTTPS (ex.: produção)
       ...(isHttps ? { auto_return: "approved" as const } : {}),
-      external_reference: `web-bikes-${plan.id}-${Date.now()}`,
+      external_reference: reference,
       statement_descriptor: "WEB BIKES BR",
       metadata: {
         plan_id: plan.id,
+        user_id: userId,
         plan_type: plan.id === "avulso" ? "avulso" : "mensal",
       },
     },

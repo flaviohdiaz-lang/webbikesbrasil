@@ -1,4 +1,3 @@
-import NavbarLogo from "@/components/NavbarLogo";
 import Link from "next/link";
 import type { Metadata } from "next";
 
@@ -13,8 +12,6 @@ const ULTIMA_ATUALIZACAO = "8 de julho de 2026";
 export default function PoliticaDePrivacidadePage() {
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
-      <NavbarLogo />
-
       <header className="border-b border-gray-200 bg-white px-4 py-8">
         <div className="mx-auto max-w-3xl">
           <Link
@@ -41,11 +38,11 @@ export default function PoliticaDePrivacidadePage() {
           <section className="mt-8">
             <h2 className="text-xl font-bold text-emerald-900">Introdução</h2>
             <p className="mt-3 leading-relaxed text-gray-700">
-              O WebBikesBrasil (&quot;nós&quot;, &quot;nosso site&quot;) respeita a
-              privacidade dos usuários e está comprometido em proteger os dados
-              pessoais coletados através do site webbikesbrasil.com, em
-              conformidade com a Lei Geral de Proteção de Dados (Lei nº
-              13.709/2018 — LGPD).
+              O WebBikesBrasil (&quot;nós&quot;, &quot;nosso site&quot;)
+              respeita a privacidade dos usuários e está comprometido em
+              proteger os dados pessoais coletados através do site
+              webbikesbrasil.com, em conformidade com a Lei Geral de Proteção de
+              Dados (Lei nº 13.709/2018 — LGPD).
             </p>
           </section>
 
@@ -108,8 +105,8 @@ export default function PoliticaDePrivacidadePage() {
               Compartilhamento de dados
             </h2>
             <p className="mt-3 leading-relaxed text-gray-700">
-              Não vendemos seus dados pessoais. Compartilhamos informações apenas
-              com:
+              Não vendemos seus dados pessoais. Compartilhamos informações
+              apenas com:
             </p>
             <ul className="mt-4 list-disc space-y-2 pl-6 text-gray-700">
               <li className="leading-relaxed">
@@ -119,8 +116,7 @@ export default function PoliticaDePrivacidadePage() {
               </li>
               <li className="leading-relaxed">
                 Outros usuários, no caso de informações que você optar por
-                publicar em seus anúncios (como fotos, preço, cidade e
-                WhatsApp)
+                publicar em seus anúncios (como fotos, preço, cidade e WhatsApp)
               </li>
             </ul>
           </section>
@@ -149,8 +145,7 @@ export default function PoliticaDePrivacidadePage() {
               >
                 Configurações de anúncios do Google
               </a>
-              , e saber mais sobre como o Google usa dados de sites parceiros
-              na{" "}
+              , e saber mais sobre como o Google usa dados de sites parceiros na{" "}
               <a
                 href="https://policies.google.com/technologies/partner-sites"
                 target="_blank"

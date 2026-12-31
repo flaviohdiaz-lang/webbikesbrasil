@@ -1,4 +1,3 @@
-import NavbarLogo from "@/components/NavbarLogo";
 import { buildWhatsAppUrl } from "@/lib/phone";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -41,9 +40,7 @@ const opcoes = [
 export default function AnuncieSuaMarcaPage() {
   return (
     <div className="flex min-h-screen flex-col bg-gray-50">
-      <NavbarLogo />
-
-      <header className="bg-gradient-to-r from-emerald-700 via-emerald-900 to-yellow-400 px-4 py-10 text-white">
+      <header className="bg-emerald-950 px-4 py-10 text-white">
         <div className="mx-auto max-w-4xl">
           <Link
             href="/"
@@ -56,9 +53,9 @@ export default function AnuncieSuaMarcaPage() {
           </h1>
           <p className="mt-4 max-w-2xl text-lg leading-relaxed text-emerald-50">
             O WebBikesBrasil conecta ciclistas de todo o Brasil que buscam
-            bikes, peças, acessórios, serviços e eventos. Anuncie aqui e
-            coloque sua marca na frente de um público apaixonado por ciclismo,
-            no momento em que ele está pronto para comprar e descobrir novidades.
+            bikes, peças, acessórios, serviços e eventos. Anuncie aqui e coloque
+            sua marca na frente de um público apaixonado por ciclismo, no
+            momento em que ele está pronto para comprar e descobrir novidades.
           </p>
         </div>
       </header>

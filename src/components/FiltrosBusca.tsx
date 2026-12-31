@@ -1,475 +1,296 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { ESTADOS } from '@/lib/categorias'
-import { listingSubcategories, listingTypes } from '@/data/listing-form'
-import { formatBrazilianCurrencyInput, parseBrazilianCurrency } from '@/lib/currency'
-import { FiltrosBusca as TFiltros } from '@/hooks/useAnuncios'
+import { partBrands } from "@/data/pecas";
+import { bikeBrands } from "@/data/bikes";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  LocateFixed,
+  Search,
+  SlidersHorizontal,
+  ChevronDown,
+} from "lucide-react";
+import {
+  brazilianStates,
+  listingTypes,
+  listingSubcategories,
+} from "@/data/listing-form";
+import { parseBrazilianCurrency } from "@/lib/currency";
+import { geocodificarEndereco, type Coordenadas } from "@/lib/geocoding";
 
-const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search'
+const campo =
+  "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 h-11 text-base font-medium text-slate-900 focus:border-emerald-700 disabled:bg-slate-100 lg:text-sm";
+const rotulo = "block text-sm font-bold space-y-2";
 
-async function geocodificarNoNavegador(
-  texto: string,
-): Promise<{ lat: number; lng: number } | null> {
-  const query = texto.trim()
-  if (!query) return null
-
-  try {
-    const url = new URL(NOMINATIM_URL)
-    url.searchParams.set('q', `${query}, Brasil`)
-    url.searchParams.set('format', 'json')
-    url.searchParams.set('limit', '1')
-    url.searchParams.set('countrycodes', 'br')
-
-    const response = await fetch(url.toString(), {
-      headers: { 'Accept-Language': 'pt-BR' },
-    })
-    if (!response.ok) return null
-
-    const data = (await response.json()) as Array<{ lat: string; lon: string }>
-    const first = data[0]
-    if (!first) return null
-
-    const lat = Number(first.lat)
-    const lng = Number(first.lon)
-    if (Number.isNaN(lat) || Number.isNaN(lng)) return null
-
-    return { lat, lng }
-  } catch {
-    return null
-  }
+function formatPrice(value: string | null) {
+  if (!value || !Number.isFinite(Number(value))) return "";
+  return Number(value).toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 }
 
-interface Props {
-  onChange: (filtros: TFiltros) => void
-}
-
-// Arredonda a coordenada para nível de bairro/cidade (evita expor o endereço
-// exato de quem está buscando, seja por GPS ou por endereço digitado).
-function arredondarCoordenada(valor: number): number {
-  return Math.round(valor * 100) / 100
-}
-
-// Converte um ponto de GPS exato em um nome de bairro/cidade (ex.: "Vila
-// Madalena, São Paulo"), sem nunca expor a coordenada exata da pessoa.
-async function obterCidadeBairro(lat: number, lng: number): Promise<string | null> {
-  try {
-    const url = new URL('https://nominatim.openstreetmap.org/reverse')
-    url.searchParams.set('lat', String(lat))
-    url.searchParams.set('lon', String(lng))
-    url.searchParams.set('format', 'json')
-    url.searchParams.set('zoom', '14')
-    url.searchParams.set('addressdetails', '1')
-
-    const response = await fetch(url.toString(), {
-      headers: { 'Accept-Language': 'pt-BR' },
-    })
-    if (!response.ok) return null
-
-    const data = (await response.json()) as {
-      address?: {
-        suburb?: string
-        neighbourhood?: string
-        city_district?: string
-        city?: string
-        town?: string
-        village?: string
-        municipality?: string
-        state?: string
-      }
-    }
-
-    const endereco = data.address
-    if (!endereco) return null
-
-    const bairro = endereco.suburb || endereco.neighbourhood || endereco.city_district
-    const cidade = endereco.city || endereco.town || endereco.village || endereco.municipality
-    const estado = endereco.state
-
-    if (bairro && cidade) return `${bairro}, ${cidade}`
-    if (cidade && estado) return `${cidade}, ${estado}`
-    if (cidade) return cidade
-
-    return null
-  } catch {
-    return null
-  }
-}
-
-function precoParaMascara(valor: string | null): string {
-  if (!valor) return ''
-  const numero = Number(valor)
-  if (Number.isNaN(numero)) return ''
-  return numero.toLocaleString('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-}
-
-export default function FiltrosBusca({ onChange }: Props) {
-  const router = useRouter()
-  const params = useSearchParams()
-
-  const [busca, setBusca] = useState(params.get('busca') ?? '')
-  const [categoria, setCategoria] = useState(params.get('categoria') ?? '')
-  const [subcategoria, setSubcategoria] = useState(params.get('subcategoria') ?? '')
-  const [estado, setEstado] = useState(params.get('estado') ?? '')
-  const [cidade, setCidade] = useState(params.get('cidade') ?? '')
-  const [precoMin, setPrecoMin] = useState(precoParaMascara(params.get('precoMin')))
-  const [precoMax, setPrecoMax] = useState(precoParaMascara(params.get('precoMax')))
-  const [ordenar, setOrdenar] = useState<TFiltros['ordenar']>(
-    (params.get('ordenar') as TFiltros['ordenar']) ?? 'recentes'
-  )
-
-  const [localizacaoTexto, setLocalizacaoTexto] = useState(params.get('local') ?? '')
-  const [origemLat, setOrigemLat] = useState<number | undefined>(
-    params.get('origemLat') ? Number(params.get('origemLat')) : undefined
-  )
-  const [origemLng, setOrigemLng] = useState<number | undefined>(
-    params.get('origemLng') ? Number(params.get('origemLng')) : undefined
-  )
-  const [buscandoLocalizacao, setBuscandoLocalizacao] = useState(false)
-  const [erroLocalizacao, setErroLocalizacao] = useState<string | null>(null)
-
-  const subcategorias = categoria
-    ? listingSubcategories[categoria as keyof typeof listingSubcategories] ?? []
-    : []
-
-  function aplicar() {
-    const filtros: TFiltros = {
-      busca: busca || undefined,
-      categoria: categoria || undefined,
-      subcategoria: subcategoria || undefined,
-      estado: estado || undefined,
-      cidade: cidade || undefined,
-      precoMin: precoMin ? parseBrazilianCurrency(precoMin) : undefined,
-      precoMax: precoMax ? parseBrazilianCurrency(precoMax) : undefined,
-      ordenar,
-      origemLat,
-      origemLng,
-    }
-
-    const q = new URLSearchParams()
-    if (filtros.busca) q.set('busca', filtros.busca)
-    if (filtros.categoria) q.set('categoria', filtros.categoria)
-    if (filtros.subcategoria) q.set('subcategoria', filtros.subcategoria)
-    if (filtros.estado) q.set('estado', filtros.estado)
-    if (filtros.cidade) q.set('cidade', filtros.cidade)
-    if (filtros.precoMin) q.set('precoMin', String(filtros.precoMin))
-    if (filtros.precoMax) q.set('precoMax', String(filtros.precoMax))
-    if (filtros.ordenar && filtros.ordenar !== 'recentes') q.set('ordenar', filtros.ordenar)
-    if (origemLat !== undefined && origemLng !== undefined) {
-      q.set('origemLat', String(origemLat))
-      q.set('origemLng', String(origemLng))
-      if (localizacaoTexto) q.set('local', localizacaoTexto)
-    }
-
-    router.push('/anuncios?' + q.toString(), { scroll: false })
-    onChange(filtros)
-  }
-
-  function limpar() {
-    setBusca('')
-    setCategoria('')
-    setSubcategoria('')
-    setEstado('')
-    setCidade('')
-    setPrecoMin('')
-    setPrecoMax('')
-    setOrdenar('recentes')
-    setLocalizacaoTexto('')
-    setOrigemLat(undefined)
-    setOrigemLng(undefined)
-    setErroLocalizacao(null)
-    router.push('/anuncios', { scroll: false })
-    onChange({})
-  }
-
-  function removerFiltro(chave: keyof TFiltros | 'local') {
-    if (chave === 'busca') setBusca('')
-    if (chave === 'categoria') { setCategoria(''); setSubcategoria('') }
-    if (chave === 'subcategoria') setSubcategoria('')
-    if (chave === 'estado') setEstado('')
-    if (chave === 'cidade') setCidade('')
-    if (chave === 'precoMin') setPrecoMin('')
-    if (chave === 'precoMax') setPrecoMax('')
-    if (chave === 'local') {
-      setLocalizacaoTexto('')
-      setOrigemLat(undefined)
-      setOrigemLng(undefined)
-      if (ordenar === 'distancia') setOrdenar('recentes')
-    }
-    setTimeout(aplicar, 0)
-  }
-
-  async function buscarPorEndereco() {
-    if (!localizacaoTexto.trim()) return
-    setBuscandoLocalizacao(true)
-    setErroLocalizacao(null)
-
-    const resultado = await geocodificarNoNavegador(localizacaoTexto)
-
-    setBuscandoLocalizacao(false)
-
-    if (!resultado) {
-      setErroLocalizacao('Não encontramos essa localização. Tente digitar de outra forma, ex.: "Campinas, SP".')
-      return
-    }
-
-    setOrigemLat(arredondarCoordenada(resultado.lat))
-    setOrigemLng(arredondarCoordenada(resultado.lng))
-    setOrdenar('distancia')
-    setTimeout(aplicar, 0)
-  }
-
-  function usarMinhaLocalizacao() {
+function gps(): Promise<Coordenadas> {
+  return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
-      setErroLocalizacao('Seu navegador não permite compartilhar localização.')
-      return
+      reject();
+      return;
     }
-
-    setBuscandoLocalizacao(true)
-    setErroLocalizacao(null)
-
     navigator.geolocation.getCurrentPosition(
-      async (posicao) => {
-        // Não usamos o ponto exato do GPS: primeiro descobrimos só o
-        // bairro/cidade da pessoa, e depois buscamos a coordenada
-        // aproximada desse bairro/cidade (igual a uma busca por endereço).
-        const nomeLocal = await obterCidadeBairro(
-          posicao.coords.latitude,
-          posicao.coords.longitude,
-        )
+      ({ coords }) =>
+        resolve({ latitude: coords.latitude, longitude: coords.longitude }),
+      reject,
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  });
+}
 
-        if (!nomeLocal) {
-          setBuscandoLocalizacao(false)
-          setErroLocalizacao('Não conseguimos identificar sua cidade. Tente digitar o endereço.')
-          return
+export default function FiltrosBusca() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const [aberto, setAberto] = useState(false);
+  const [categoria, setCategoria] = useState(params.get("categoria") || "");
+  const [erro, setErro] = useState("");
+  const [ocupado, setOcupado] = useState(false);
+  const ativo = useRef(true);
+  useEffect(() => {
+    ativo.current = true;
+    return () => {
+      ativo.current = false;
+    };
+  }, []);
+  const tipo = listingTypes.find((item) => item === categoria);
+  const subcategorias = tipo ? listingSubcategories[tipo] : [];
+  const temOrigem = params.has("origemLat") && params.has("origemLng");
+
+  async function aplicar(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (ocupado) return;
+    const usarGPS =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+      "gps";
+    const dados = new FormData(event.currentTarget);
+    const texto = (key: string) => String(dados.get(key) ?? "").trim();
+    const query = new URLSearchParams();
+    setErro("");
+    for (const key of [
+      "busca",
+      "categoria",
+      "subcategoria",
+      "estado",
+      "cidade",
+    ]) {
+      if (texto(key)) query.set(key, texto(key));
+    }
+    for (const key of ["precoMin", "precoMax"]) {
+      const preco = texto(key);
+      if (!preco) continue;
+      if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(preco)) {
+        setErro("Digite o preço em reais, como 12.000 ou 1500,50.");
+        return;
+      }
+      query.set(key, String(parseBrazilianCurrency(preco)));
+    }
+    if (
+      query.has("precoMax") &&
+      Number(query.get("precoMin")) > Number(query.get("precoMax"))
+    ) {
+      setErro("O preço mínimo deve ser menor ou igual ao máximo.");
+      return;
+    }
+    let ordem = params.get("ordenar");
+    const local = texto("local");
+    if (usarGPS || (local && (!temOrigem || local !== params.get("local")))) {
+      setOcupado(true);
+      try {
+        const origem = usarGPS
+          ? await gps()
+          : await geocodificarEndereco(local + ", Brasil");
+        if (!origem) {
+          setErro("Local não encontrado. Tente informar a cidade e o estado.");
+          return;
         }
-
-        const coordenadas = await geocodificarNoNavegador(nomeLocal)
-        setBuscandoLocalizacao(false)
-
-        if (!coordenadas) {
-          setErroLocalizacao('Não conseguimos identificar sua cidade. Tente digitar o endereço.')
-          return
-        }
-
-        setLocalizacaoTexto(nomeLocal)
-        setOrigemLat(arredondarCoordenada(coordenadas.lat))
-        setOrigemLng(arredondarCoordenada(coordenadas.lng))
-        setOrdenar('distancia')
-        setTimeout(aplicar, 0)
-      },
-      () => {
-        setBuscandoLocalizacao(false)
-        setErroLocalizacao('Não conseguimos acessar sua localização. Verifique a permissão do navegador.')
-      },
-      { enableHighAccuracy: false, timeout: 10000 },
-    )
+        query.set("origemLat", origem.latitude.toFixed(2));
+        query.set("origemLng", origem.longitude.toFixed(2));
+        query.set("local", usarGPS ? "Minha localização" : local);
+        ordem = "distancia";
+      } catch {
+        setErro("Verifique a permissão de localização ou informe sua cidade.");
+        return;
+      } finally {
+        setOcupado(false);
+      }
+    } else if (local && temOrigem) {
+      query.set("local", local);
+      query.set("origemLat", params.get("origemLat")!);
+      query.set("origemLng", params.get("origemLng")!);
+    } else if (ordem === "distancia") {
+      ordem = null;
+    }
+    if (!ativo.current) return;
+    if (ordem && ordem !== "recentes") query.set("ordenar", ordem);
+    setAberto(false);
+    router.push(query.size ? "/anuncios?" + query : "/anuncios");
   }
-
-  const tagsFiltros = [
-    origemLat !== undefined
-      ? { label: '📍 Próximo de ' + (localizacaoTexto || 'você'), chave: 'local' as const }
-      : null,
-    busca ? { label: '"' + busca + '"', chave: 'busca' as const } : null,
-    categoria ? { label: categoria, chave: 'categoria' as const } : null,
-    subcategoria ? { label: subcategoria, chave: 'subcategoria' as const } : null,
-    estado ? { label: estado, chave: 'estado' as const } : null,
-    cidade ? { label: cidade, chave: 'cidade' as const } : null,
-    precoMin
-      ? {
-          label:
-            'A partir de R$ ' +
-            parseBrazilianCurrency(precoMin).toLocaleString('pt-BR', {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            }),
-          chave: 'precoMin' as const,
-        }
-      : null,
-    precoMax
-      ? {
-          label:
-            'Ate R$ ' +
-            parseBrazilianCurrency(precoMax).toLocaleString('pt-BR', {
-              minimumFractionDigits: 2,
-              maximumFractionDigits: 2,
-            }),
-          chave: 'precoMax' as const,
-        }
-      : null,
-  ].filter(Boolean) as { label: string; chave: keyof TFiltros | 'local' }[]
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 p-4 mb-6 shadow-sm">
-      <div className="flex flex-wrap gap-3 items-end">
-        <div className="flex flex-col gap-1 flex-[2] min-w-[180px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Busca</label>
-          <input
-            type="text"
-            value={busca}
-            onChange={e => setBusca(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && aplicar()}
-            placeholder="Bicicleta, peça, acessório..."
-            className="h-9 rounded-lg border border-gray-200 px-3 text-sm focus:outline-none focus:border-green-600"
-          />
-        </div>
-
-        <div className="flex flex-col gap-1 flex-1 min-w-[130px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Categoria</label>
-          <select
-            value={categoria}
-            onChange={e => { setCategoria(e.target.value); setSubcategoria('') }}
-            className="h-9 rounded-lg border border-gray-200 px-2 text-sm bg-white focus:outline-none focus:border-green-600"
-          >
-            <option value="">Todas</option>
-            {listingTypes.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-1 flex-1 min-w-[130px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Tipo</label>
-          <select
-            value={subcategoria}
-            onChange={e => setSubcategoria(e.target.value)}
-            disabled={!categoria}
-            className="h-9 rounded-lg border border-gray-200 px-2 text-sm bg-white focus:outline-none focus:border-green-600 disabled:opacity-40"
-          >
-            <option value="">Todos</option>
-            {subcategorias.map(s => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-1 min-w-[80px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Estado</label>
-          <select
-            value={estado}
-            onChange={e => setEstado(e.target.value)}
-            className="h-9 rounded-lg border border-gray-200 px-2 text-sm bg-white focus:outline-none focus:border-green-600"
-          >
-            <option value="">UF</option>
-            {ESTADOS.map(uf => (
-              <option key={uf} value={uf}>{uf}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex flex-col gap-1 flex-1 min-w-[120px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Cidade</label>
-          <input
-            type="text"
-            value={cidade}
-            onChange={e => setCidade(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && aplicar()}
-            placeholder="ex: Sao Paulo"
-            className="h-9 rounded-lg border border-gray-200 px-3 text-sm focus:outline-none focus:border-green-600"
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-3 items-end mt-3">
-        <div className="flex flex-col gap-1 flex-[2] min-w-[220px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Localização</label>
-          <div className="flex gap-2">
+    <aside className="min-w-0 self-start rounded-2xl border border-slate-200 bg-white text-emerald-950">
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 px-4 py-3 text-sm font-extrabold lg:hidden"
+        aria-controls="filtros"
+        aria-expanded={aberto}
+        onClick={() => setAberto(!aberto)}
+      >
+        <SlidersHorizontal size={18} />
+        Busca e filtros
+        <ChevronDown
+          size={18}
+          className={"ml-auto " + (aberto ? "rotate-180" : "")}
+        />
+      </button>
+      <form
+        id="filtros"
+        onSubmit={aplicar}
+        className={(aberto ? "block" : "hidden") + " p-5 pt-2 lg:block lg:pt-5"}
+      >
+        <h2 className="mb-5 hidden items-center gap-2 text-lg font-extrabold lg:flex">
+          <SlidersHorizontal size={18} />
+          Filtros
+        </h2>
+        <fieldset disabled={ocupado} className="min-w-0 space-y-4">
+          <label className={rotulo}>
+            <span>Buscar anúncios</span>
             <input
-              type="text"
-              value={localizacaoTexto}
-              onChange={e => setLocalizacaoTexto(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && buscarPorEndereco()}
-              placeholder="Cidade, rua ou endereço..."
-              disabled={buscandoLocalizacao}
-              className="h-9 flex-1 rounded-lg border border-gray-200 px-3 text-sm focus:outline-none focus:border-green-600 disabled:opacity-60"
+              name="busca"
+              list="lista-marcas"
+              type="search"
+              maxLength={100}
+              placeholder="Marca, modelo ou produto"
+              defaultValue={params.get("busca") || ""}
+              className={campo}
             />
-          </div>
-          {erroLocalizacao && (
-            <p className="text-xs text-red-600 mt-0.5">{erroLocalizacao}</p>
-          )}
-        </div>
-
-        <div className="flex flex-col gap-1 min-w-[130px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Preco min.</label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">R$</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={precoMin}
-              onChange={e => setPrecoMin(formatBrazilianCurrencyInput(e.target.value))}
-              onKeyDown={e => e.key === 'Enter' && aplicar()}
-              placeholder="0,00"
-              className="h-9 w-full rounded-lg border border-gray-200 pl-8 pr-3 text-sm focus:outline-none focus:border-green-600"
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1 min-w-[130px]">
-          <label className="text-[11px] uppercase tracking-wide text-gray-400 font-medium">Preco max.</label>
-          <div className="relative">
-            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">R$</span>
-            <input
-              type="text"
-              inputMode="decimal"
-              value={precoMax}
-              onChange={e => setPrecoMax(formatBrazilianCurrencyInput(e.target.value))}
-              onKeyDown={e => e.key === 'Enter' && aplicar()}
-              placeholder="50.000,00"
-              className="h-9 w-full rounded-lg border border-gray-200 pl-8 pr-3 text-sm focus:outline-none focus:border-green-600"
-            />
-          </div>
-        </div>
-
-        <div className="flex gap-2 ml-auto items-end">
-          {tagsFiltros.length > 0 && (
-            <button
-              onClick={limpar}
-              className="h-9 px-4 rounded-lg border border-gray-200 text-sm text-gray-500 hover:bg-gray-50"
-            >
-              Limpar
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={usarMinhaLocalizacao}
-            disabled={buscandoLocalizacao}
-            className="h-9 px-4 rounded-lg border border-gray-200 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-60 whitespace-nowrap"
-            title="Usar minha localização atual"
-          >
-            📍 {buscandoLocalizacao ? 'Buscando...' : 'Próximo de mim'}
-          </button>
-          <button
-            onClick={aplicar}
-            className="h-9 px-5 rounded-lg bg-green-700 text-white text-sm font-medium hover:bg-green-800 flex items-center gap-2"
-          >
-            Buscar
-          </button>
-        </div>
-      </div>
-
-      {tagsFiltros.length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-gray-100">
-          {tagsFiltros.map(({ label, chave }) => (
-            <span
-              key={chave}
-              className="inline-flex items-center gap-1 bg-green-50 text-green-800 text-xs px-3 py-1 rounded-full"
-            >
-              {label}
-              <button
-                onClick={() => removerFiltro(chave)}
-                className="ml-0.5 text-green-600 font-medium"
+          </label>
+          <datalist id="lista-marcas">
+            {(categoria === "Peças" ? partBrands : bikeBrands).map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1">
+            <label className={rotulo}>
+              <span>Categoria</span>
+              <select
+                name="categoria"
+                value={categoria}
+                onChange={(e) => setCategoria(e.target.value)}
+                className={campo}
               >
-                x
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  )
+                <option value="">Todas</option>
+                {listingTypes.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+            <label className={rotulo}>
+              <span>Tipo</span>
+              <select
+                key={categoria}
+                name="subcategoria"
+                defaultValue={
+                  categoria === params.get("categoria")
+                    ? params.get("subcategoria") || ""
+                    : ""
+                }
+                className={campo}
+                disabled={!subcategorias.length}
+              >
+                <option value="">Todos</option>
+                {subcategorias.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+            <label className={rotulo}>
+              <span>De (R$)</span>
+              <input
+                name="precoMin"
+                inputMode="decimal"
+                maxLength={16}
+                placeholder="Mínimo"
+                defaultValue={formatPrice(params.get("precoMin"))}
+                className={campo}
+              />
+            </label>
+            <label className={rotulo}>
+              <span>Até (R$)</span>
+              <input
+                name="precoMax"
+                inputMode="decimal"
+                maxLength={16}
+                placeholder="Máximo"
+                defaultValue={formatPrice(params.get("precoMax"))}
+                className={campo}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
+            <label className={rotulo}>
+              <span>Estado</span>
+              <select
+                className={campo}
+                name="estado"
+                defaultValue={params.get("estado") || ""}
+              >
+                <option value="">UF</option>
+                {brazilianStates.map(({ uf, name }) => (
+                  <option key={uf} title={name}>
+                    {uf}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={rotulo}>
+              <span>Cidade</span>
+              <input
+                name="cidade"
+                maxLength={100}
+                placeholder="Todas"
+                defaultValue={params.get("cidade") || ""}
+                className={campo}
+              />
+            </label>
+          </div>
+          <label className={rotulo + " border-t border-slate-100 pt-4"}>
+            <span>Ordenar por proximidade</span>
+            <input
+              className={campo}
+              name="local"
+              maxLength={100}
+              placeholder="Cidade ou bairro de origem"
+              defaultValue={params.get("local") || ""}
+            />
+          </label>
+          {erro && (
+            <p className="text-sm text-red-700" role="alert">
+              {erro}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-800 text-sm font-bold text-white hover:bg-emerald-900 disabled:opacity-60"
+          >
+            <Search size={17} />
+            {ocupado ? "Buscando…" : "Buscar"}
+          </button>
+          <button
+            type="submit"
+            value="gps"
+            className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg text-sm font-bold text-emerald-800 hover:bg-emerald-50"
+          >
+            <LocateFixed size={17} />
+            Próximo de mim
+          </button>
+        </fieldset>
+      </form>
+    </aside>
+  );
 }
