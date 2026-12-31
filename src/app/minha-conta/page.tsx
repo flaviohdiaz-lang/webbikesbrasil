@@ -8,6 +8,7 @@ import type { Resultados } from "@/lib/supabase/anuncios";
 import Link from "next/link";
 import Image from "next/image";
 import { formatarPreco, formatarData } from "@/lib/categorias";
+import { parseBrazilianCurrency } from "@/lib/currency";
 
 export default function MinhaConta() {
   const { user, isLoaded } = useUser();
@@ -239,22 +240,32 @@ export default function MinhaConta() {
                   className="my-2 flex flex-wrap gap-2 text-sm"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    alterar(
-                      anuncio.id,
-                      Number(new FormData(e.currentTarget).get("preco")),
-                    );
+                    const digitado = String(
+                      new FormData(e.currentTarget).get("preco") ?? "",
+                    ).trim();
+                    if (
+                      !/^(?:\d+|\d{1,3}(?:\.\d{3})+)(?:,\d{1,2})?$/.test(
+                        digitado,
+                      )
+                    ) {
+                      setAviso("Digite o preço em reais, como 2.500,00.");
+                      return;
+                    }
+                    alterar(anuncio.id, parseBrazilianCurrency(digitado));
                   }}
                 >
                   <input
                     className="w-full max-w-40 rounded-md border border-gray-300 p-2"
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    max="999999999.99"
+                    type="text"
+                    inputMode="decimal"
                     required
                     aria-label="Novo preço"
                     name="preco"
-                    defaultValue={anuncio.preco}
+                    placeholder="Ex. 2.500,00"
+                    defaultValue={anuncio.preco.toLocaleString("pt-BR", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   />
                   <button
                     disabled={!!excluindo}
