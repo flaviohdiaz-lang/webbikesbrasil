@@ -22,7 +22,10 @@ import {
   listingSubcategories,
   type ListingType,
 } from "@/data/listing-form";
-import { formatBrazilianCurrency } from "@/lib/currency";
+import {
+  formatBrazilianCurrency,
+  formatBrazilianCurrencyInput,
+} from "@/lib/currency";
 import {
   compressListingPhoto,
   isAllowedImageType,
@@ -109,7 +112,12 @@ export default function AnunciarForm() {
         const value = event.target.value;
         setForm((prev) => ({
           ...prev,
-          [key]: key === "whatsapp" ? formatBrazilianPhoneInput(value) : value,
+          [key]:
+            key === "whatsapp"
+              ? formatBrazilianPhoneInput(value)
+              : key === "price"
+                ? formatBrazilianCurrencyInput(value)
+                : value,
         }));
         setError("");
       },
